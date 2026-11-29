@@ -165,6 +165,7 @@ export function SettingsModal({
   const [dropboxTestStatus, setDropboxTestStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const [isSyncing, setIsSyncing] = useState(false);
+  const [notionSyncStatus,setNotionSyncStatus]=useState<{ok:boolean;msg:string}|null>(null);
 
   const [isSyncingDropbox, setIsSyncingDropbox] = useState(false);
 
@@ -430,6 +431,8 @@ export function SettingsModal({
 
   const handleSyncNotion = async () => {
 
+    if(isSyncing)return;
+    setNotionSyncStatus(null);
     setIsSyncing(true);
 
     try {
@@ -460,11 +463,11 @@ export function SettingsModal({
 
         window.dispatchEvent(new CustomEvent("anfeta_data_refreshed", { detail: data }));
 
-        alert(data.message || `Sincronizadas ${data.count} páginas con Notion.`);
+        setNotionSyncStatus({ok:true,msg:data.message || `Actualizadas ${data.count} páginas recientes con Notion.`});
 
       } else {
 
-        alert(`Error al sincronizar con Notion: ${data.error || "Error desconocido"}`);
+        setNotionSyncStatus({ok:false,msg:`No se pudo sincronizar: ${data.error || "Error desconocido"}. La información visible se conserva.`});
 
       }
 
@@ -476,7 +479,7 @@ export function SettingsModal({
 
         : (e.message || "Error de red");
 
-      alert(`Error de red: ${msg}`);
+      setNotionSyncStatus({ok:false,msg:`${msg} La información visible se conserva; puedes reintentar.`});
 
     } finally {
 
@@ -975,6 +978,8 @@ export function SettingsModal({
                 </button>
 
               </div>
+
+              {notionSyncStatus && <div role="status" aria-live="polite" className={`p-2 rounded text-[11px] border ${notionSyncStatus.ok?'bg-[#10251B] border-[#4ADE80]/40 text-[#4ADE80]':'bg-[#2B1419] border-[#FB7185]/40 text-[#FB7185]'}`}>{notionSyncStatus.msg}</div>}
 
               {testStatus && (
 

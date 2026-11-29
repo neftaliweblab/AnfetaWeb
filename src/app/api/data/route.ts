@@ -1,3 +1,4 @@
+import {maintainActivityLinks} from '@/services/activityLinkMaintenance';
 import {composeCalendarSnapshot} from '@/lib/composeCalendarSnapshot';
 import {runMaintenanceOnce} from '@/lib/maintenanceBudget';
 import {confirmActivityDayNotice,assertDailyClosureReady} from '@/services/activityDayNotice';
@@ -1195,41 +1196,7 @@ async function GETLive(req: NextRequest, previous?:any, bootstrap=false, verifie
           observedEdited=pages.map(page=>page.last_edited_time).filter((value:any)=>Number.isFinite(Date.parse(value))).sort().at(-1);
           if(supabaseConfigured()&&fullSync&&(pages as any).isComplete!==false)fullIds=new Set(pages.map(page=>cleanPageId(page.id)));
           for(const item of pages){const pageData=extractNotionPageData(item);if(pageData.id){liveNotionOverrides.set(pageData.id,pageData);calendarMemoryUpdates.delete(pageData.id);}}
-          // Reconciliar en segundo plano enlaces vacíos de "Abrir en ANFETA"
-          const indexPagesToReconcile: { id: string; targetPropName: string; props: any }[] = [];
-          for (const item of pages) {
-            if (!item.id || item.archived || item.in_trash) continue;
-            const cid = cleanPageId(item.id);
-            const lastCheck = syncedActivityLinkCache.get(cid);
-            if (lastCheck && Date.now() - lastCheck < 30 * 60 * 1000) continue;
-            const match = findActivityLinkProperty(item.properties);
-            if (match && match.isValid) {
-              const curUrl = item.properties[match.name]?.url;
-              const evaluation = evaluateActivityLink(item.id, curUrl);
-              if (evaluation.status === 'empty' || evaluation.status === 'needs_repair') {
-                syncedActivityLinkCache.set(cid, Date.now());
-                indexPagesToReconcile.push({ id: item.id, targetPropName: match.name, props: item.properties });
-              } else if (evaluation.status === 'exact') {
-                syncedActivityLinkCache.set(cid, Date.now());
-              }
-            }
-          }
-          if (indexPagesToReconcile.length > 0) {
-            const indexSettings = { ...getSettings(), notionToken: token };
-            after(async () => {
-              for (let i = 0; i < indexPagesToReconcile.length; i += 4) {
-                const chunk = indexPagesToReconcile.slice(i, i + 4);
-                await Promise.allSettled(
-                  chunk.map(p =>
-                    saveActivityLinkToNotion(indexSettings, p.id, {
-                      targetPropName: p.targetPropName,
-                      existingProperties: p.props,
-                    })
-                  )
-                );
-              }
-            });
-          }
+          after(()=>maintainActivityLinks({...getSettings(),notionToken:token},pages).catch(()=>undefined));
         } catch (err) {
           syncFailed=true;syncWarning='No se pudo actualizar el índice desde Notion. '+(err instanceof Error?err.message:'Intenta de nuevo.');
         }
@@ -1596,42 +1563,7 @@ async function GETLive(req: NextRequest, previous?:any, bootstrap=false, verifie
           const pages = type === 'calendar-project' ? await queryProjectPages({...settings,notionToken:token},searchParams.get('domain') || '') : await queryCalendarPages({...settings, notionToken:token}, first, shift(first, days.length));
           if(enrichOffset!==undefined)nextEnrichOffset=enrichOffset+6<pages.length?enrichOffset+6:0;
 
-          // Reconciliar en segundo plano enlaces "Abrir en ANFETA" para páginas del calendario que estén vacías
-          if (pages.length > 0) {
-            const calendarPagesToReconcile: { id: string; targetPropName: string; props: any }[] = [];
-            for (const p of pages) {
-              if (!p?.id || p.archived || p.in_trash) continue;
-              const cid = cleanPageId(p.id);
-              const lastCheck = syncedActivityLinkCache.get(cid);
-              if (lastCheck && Date.now() - lastCheck < 30 * 60 * 1000) continue;
-              const match = findActivityLinkProperty(p.properties);
-              if (match && match.isValid) {
-                const curUrl = p.properties[match.name]?.url;
-                const evaluation = evaluateActivityLink(p.id, curUrl);
-                if (evaluation.status === 'empty' || evaluation.status === 'needs_repair') {
-                  syncedActivityLinkCache.set(cid, Date.now());
-                  calendarPagesToReconcile.push({ id: p.id, targetPropName: match.name, props: p.properties });
-                } else if (evaluation.status === 'exact') {
-                  syncedActivityLinkCache.set(cid, Date.now());
-                }
-              }
-            }
-            if (calendarPagesToReconcile.length > 0) {
-              after(async () => {
-                for (let i = 0; i < calendarPagesToReconcile.length; i += 4) {
-                  const chunk = calendarPagesToReconcile.slice(i, i + 4);
-                  await Promise.allSettled(
-                    chunk.map(item =>
-                      saveActivityLinkToNotion(liveSettings, item.id, {
-                        targetPropName: item.targetPropName,
-                        existingProperties: item.props,
-                      })
-                    )
-                  );
-                }
-              });
-            }
-          }
+          if(pages.length)after(()=>maintainActivityLinks(liveSettings,pages).catch(()=>undefined));
           const byId = new Map<string,any>(cached.map(a => [cleanPageId(a.pageId), a]));
           activities = [];
           // Bound parallel metadata requests to avoid flooding Notion.
@@ -2910,103 +2842,16 @@ async function POSTLive(req: NextRequest) {
       }
 
       try {
-        const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('La consulta a Notion tardó más de 18s')), 18000)
-        );
-        const results = await Promise.race([
-          searchNotionPages({...getSettings(), notionToken: token}, true),
-          timeoutPromise
-        ]);
+        const results = await searchNotionPages({...getSettings(), notionToken: token}, true);
         let updatedCount = 0;
-        let linksFilled = 0;
-        let linksAlreadyCorrect = 0;
-        let linksChecked = 0;
-        const liveSettings = { ...getSettings(), notionToken: token };
-        const pagesToUpdateLinks: { id: string; targetPropName: string; props: any }[] = [];
-
-        for (const item of results) {
-          if (item.object === "page") {
-            const pageData = extractNotionPageData(item);
-            if (pageData.id) {
-              liveNotionOverrides.set(pageData.id, pageData);
-              calendarMemoryUpdates.delete(pageData.id);
-              updatedCount++;
-            }
-
-            const props = item.properties || {};
-            const linkMatch = findActivityLinkProperty(props);
-            if (linkMatch && linkMatch.isValid && item.id) {
-              linksChecked++;
-              const currentUrl = props[linkMatch.name]?.url;
-              const evaluation = evaluateActivityLink(item.id, currentUrl);
-              if (evaluation.status === 'empty' || evaluation.status === 'needs_repair') {
-                pagesToUpdateLinks.push({ id: item.id, targetPropName: linkMatch.name, props });
-              } else if (evaluation.status === 'exact') {
-                linksAlreadyCorrect++;
-                syncedActivityLinkCache.set(cleanPageId(item.id), Date.now());
-              }
-            }
-          }
+        for(const item of results){
+          if(item.object!=="page")continue;
+          const pageData=extractNotionPageData(item);
+          if(pageData.id){liveNotionOverrides.set(pageData.id,pageData);calendarMemoryUpdates.delete(pageData.id);updatedCount++;}
         }
-
-        // Auto-reconciliar en Notion la propiedad "Abrir en ANFETA" (lotes acotados)
-        const syncBatch = pagesToUpdateLinks.slice(0, 20);
-        const remainingBatch = pagesToUpdateLinks.slice(20);
-
-        for (let i = 0; i < syncBatch.length; i += 4) {
-          const chunk = syncBatch.slice(i, i + 4);
-          const outcomes = await Promise.allSettled(
-            chunk.map(p =>
-              saveActivityLinkToNotion(liveSettings, p.id, {
-                targetPropName: p.targetPropName,
-                existingProperties: p.props,
-              })
-            )
-          );
-          for (const res of outcomes) {
-            if (res.status === 'fulfilled' && res.value?.success) {
-              if (res.value.status === 'updated') {
-                linksFilled++;
-              }
-            }
-          }
-        }
-
-        for (const p of syncBatch) {
-          syncedActivityLinkCache.set(cleanPageId(p.id), Date.now());
-        }
-
-        if (remainingBatch.length > 0) {
-          after(async () => {
-            for (let i = 0; i < remainingBatch.length; i += 4) {
-              const chunk = remainingBatch.slice(i, i + 4);
-              await Promise.allSettled(
-                chunk.map(p =>
-                  saveActivityLinkToNotion(liveSettings, p.id, {
-                    targetPropName: p.targetPropName,
-                    existingProperties: p.props,
-                  })
-                )
-              );
-            }
-          });
-        }
-
-        const linkSummary = linksFilled > 0
-          ? ` (${linksFilled} enlace${linksFilled > 1 ? 's' : ''} "Abrir en ANFETA" completado${linksFilled > 1 ? 's' : ''})`
-          : linksAlreadyCorrect > 0
-          ? ` (${linksAlreadyCorrect} enlaces "Abrir en ANFETA" ya al día)`
-          : '';
-
-        return NextResponse.json({
-          success: true,
-          count: updatedCount,
-          totalFetched: results.length,
-          linksUpdated: linksFilled,
-          linksAlreadyCorrect,
-          linksChecked,
-          message: `Sincronizadas ${updatedCount} páginas con Notion${linkSummary}`,
-        });
+        after(()=>maintainActivityLinks({...getSettings(),notionToken:token},results).catch(()=>undefined));
+        return NextResponse.json({success:true,count:updatedCount,totalFetched:results.length,
+          message:`Actualizadas ${updatedCount} páginas recientes. La copia completa se conserva; los enlaces se revisan en lotes limitados.`});
       } catch (err: any) {
         return NextResponse.json({ success: false, error: err.message }, { status: 200 });
       }
@@ -4502,7 +4347,7 @@ async function POSTLive(req: NextRequest) {
 function cachedResponse(data:any,row:any,syncing=false){return NextResponse.json({...data,warning:row?.last_error||data.warning,cacheMeta:{source:'supabase',updatedAt:row?.updated_at||null,stale:syncing||!row?.valid||Boolean(row?.last_error),syncing,lastError:row?.last_error||null}},{headers:{'Cache-Control':'no-store'}});}
 async function refreshSnapshot(context:any,req:NextRequest,row:any,actor:string){const lease=await claimSnapshot(context);if(!lease)return undefined;try{if(context.key==='search-index'&&row?.has_payload&&!row.force_full&&new URL(req.url).searchParams.get('fresh')!=='1')row=await readSnapshot(context);const token=resolveNotionToken(req);const liveSettings={...getSettings(),notionToken:token};if(row&&!row.valid)clearReadBlocksCache(liveSettings);if(!token)throw new Error('Configura el token de Notion para sincronizar.');const response=await GETLive(req,row?.payload&&!row.force_full&&new URL(req.url).searchParams.get("fresh")!=="1"?row.payload:undefined,false,actor);const data=await response.clone().json();if(!response.ok||data.error||data.syncFailed)throw new Error(data.error||data.warning||'No se pudo actualizar desde Notion.');let saved:boolean;try{saved=await finishSnapshot(context,lease,data);}catch(saveError){const warning=saveError instanceof Error?saveError.message:'No se pudo guardar la copia Supabase.';try{await finishSnapshot(context,lease,null,warning);}catch{}return NextResponse.json({...data,warning,cacheMeta:{source:'notion',stale:true,syncing:false,lastError:warning}},{headers:{'Cache-Control':'no-store'}});}if(!saved)throw new Error('Los datos cambiaron durante la sincronización. Se repetirá la lectura.');return cachedResponse(data,{updated_at:new Date().toISOString(),valid:true});}catch(error){const message=error instanceof Error?error.message:'No se pudo sincronizar.';await finishSnapshot(context,lease,null,message);throw error;}}
 async function GETSnapshot(req:NextRequest,verifiedActor?:string,providedContext?:any){const url=new URL(req.url),key=snapshotRequestKey(url);if(!supabaseConfigured()||!key)return GETLive(req);let actor:string;try{actor=verifiedActor||await requireActor(req);}catch(error){return NextResponse.json({error:error instanceof Error?error.message:'Inicia sesión para continuar.'},{status:401});}
- try{const token=resolveNotionToken(req),liveSettings={...getSettings(),notionToken:token};const context=providedContext||await snapshotContext(actor,liveSettings,key),row=await readSnapshot(context,key==='search-index'),hasPayload=row?.has_payload||Boolean(row?.payload);const force=url.searchParams.get('fresh')==='1';if(row&&hasPayload&&!force&&Date.parse(row.retry_after||'')>Date.now())return cachedResponse(row.payload||{},row);if(row&&hasPayload&&(key==='search-index'||!force)){const age=Date.now()-Date.parse(row.updated_at||''),stale=snapshotNeedsRefresh(row,key,force);const retryReady=force||!(Date.parse(row.retry_after||'')>Date.now());if(stale&&retryReady)after(async()=>{try{await refreshSnapshot(context,req,row,actor);}catch{console.warn('La copia disponible se conserva; consulta el error de sincronización.');}});return cachedResponse(row.payload||{},row,(stale&&retryReady)||Date.parse(row.lease_until||'')>Date.now());}
+ try{const token=resolveNotionToken(req),liveSettings={...getSettings(),notionToken:token};const context=providedContext||await snapshotContext(actor,liveSettings,key),row=await readSnapshot(context,key==='search-index'),hasPayload=row?.has_payload||Boolean(row?.payload);const force=url.searchParams.get('fresh')==='1';if(row&&hasPayload&&!force&&Date.parse(row.retry_after||'')>Date.now())return cachedResponse(row.payload||{},row);if(row&&hasPayload&&(key==='search-index'||!force)){const age=Date.now()-Date.parse(row.updated_at||''),stale=snapshotNeedsRefresh(row,key,force||url.searchParams.get('refresh')==='1');const retryReady=force||!(Date.parse(row.retry_after||'')>Date.now());if(stale&&retryReady)after(async()=>{try{await refreshSnapshot(context,req,row,actor);}catch{console.warn('La copia disponible se conserva; consulta el error de sincronización.');}});return cachedResponse(row.payload||{},row,(stale&&retryReady)||Date.parse(row.lease_until||'')>Date.now());}
  if(key==='search-index'&&!hasPayload){const initial=await GETLive(req,undefined,true,actor);const data=await initial.json();const retryReady=!(Date.parse(row?.retry_after||'')>Date.now());if(retryReady)after(async()=>{try{await refreshSnapshot(context,req,row,actor);}catch{console.warn('La primera sincronización del índice no se completó.');}});return NextResponse.json({...data,warning:row?.last_error||data.warning,cacheMeta:{source:'local',syncing:retryReady,stale:true,updatedAt:null,lastError:row?.last_error||null}},{headers:{'Cache-Control':'no-store'}});}
  try{return await refreshSnapshot(context,req,row,actor)||await GETLive(req,undefined,false,actor);}catch(error){if(hasPayload&&!(error instanceof Error&&error.message.startsWith('Los datos cambiaron')))return cachedResponse(row?.payload||(await readSnapshot(context))?.payload||{},{...row,last_error:error instanceof Error?error.message:'No se pudo actualizar.'},false);throw error;}
  }catch(error){const response=await GETLive(req,undefined,key==='search-index',actor);const data=await response.json();return NextResponse.json({...data,warning:[data.warning,error instanceof Error?error.message:'Copia Supabase no disponible.'].filter(Boolean).join(' '),cacheMeta:{source:'notion',syncing:false,stale:false}},{status:response.status,headers:{'Cache-Control':'no-store'}});}}
@@ -4511,6 +4356,7 @@ async function POSTWithInvalidation(req:NextRequest){
  const body=await req.clone().json().catch(()=>null),response=await POSTLive(req);
  const changes=['create-note','unified-upload','attach-to-notion-page','create-activity','create-notion-page','sync-notion','update-activity-status','update-activity-schedule','update-activity-assignee','update-activity-details','save-activity-link','run-backfill-activity-links','calendar-batch-schedule','rename-item','duplicate-item','delete-item','delete-items','create-from-template','calendar-automation-run'];
  if(!supabaseConfigured()||!response.ok||!changes.includes(body?.action))return response;
+ const outcome=await response.clone().json().catch(()=>null);if(outcome?.success===false||outcome?.error)return response;
  if(body.action==='update-activity-status'&&typeof body.payload?.ftfVerified==='boolean'&&!body.payload.status)return response;
  if(body.action==='calendar-automation-run'){const result=await response.clone().json();if(!result.report?.moved&&!result.report?.ftf?.reset)return response;}
  try{const token=body?.payload?.token||resolveNotionToken(req),isDelete=body?.action==='delete-item'||body?.action==='delete-items';await invalidateSnapshots({...getSettings(),notionToken:token},isDelete);}
@@ -4539,7 +4385,7 @@ async function POSTWithInvalidation(req:NextRequest){
       if(slice.code)return NextResponse.json(slice,{status:409,headers:{'Cache-Control':'no-store'}});
       const force=url.searchParams.get('fresh')==='1',age=Date.now()-Date.parse(row.updated_at||''),stale=snapshotNeedsRefresh(row,'search-index');
       const retryReady=force||!(Date.parse(row.retry_after||'')>Date.now()),leased=Date.parse(row.lease_until||'')>Date.now();
-      const refreshing=offset===0&&(force||stale)&&retryReady&&!leased;
+      const refreshing=offset===0&&(force||url.searchParams.get('refresh')==='1'||stale)&&retryReady&&!leased;
       if(refreshing)after(async()=>{try{await refreshSnapshot(context,req,row,actor!);}catch(error){console.warn('[ANFETA index refresh]',JSON.stringify({outcome:'failed',cause:error instanceof Error?error.message:'No se completó'}));}});
       const response=cachedResponse({...slice,total:slice.total??row.payload?.total??row.payload?.items?.length},row,refreshing||leased);response.headers.set('Server-Timing','index;dur='+(Date.now()-started));return response;
      }

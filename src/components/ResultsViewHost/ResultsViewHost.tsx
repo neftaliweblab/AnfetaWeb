@@ -1673,7 +1673,7 @@ export function ResultsViewHost({
       });
 
       const data = await loadSearchIndex({
-        fresh: true,
+        refresh: true,
         token: token.trim()||undefined,
         onPartial: (p) => {
           if (p?.items?.length) setItems((prev) => retainSearchResults(prev, p));

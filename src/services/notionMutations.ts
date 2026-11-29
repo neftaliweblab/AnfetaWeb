@@ -36,16 +36,39 @@ export function validateSchedule(start: string, end: string) {
 }
 const requestPace = new Map<string, Promise<void>>();
 const nextRequestAt = new Map<string, number>();
-async function paceNotion(token:string) {
-  const prior=requestPace.get(token) || Promise.resolve();
-  const turn=prior.then(async()=>{const wait=Math.max(0,(nextRequestAt.get(token)||0)-Date.now());if(wait)await new Promise(resolve=>setTimeout(resolve,wait));nextRequestAt.set(token,Date.now()+350);});
-  requestPace.set(token,turn);await turn;if(requestPace.get(token)===turn)requestPace.delete(token);
-  if(nextRequestAt.size>128)nextRequestAt.delete(nextRequestAt.keys().next().value!);
+function cancellable<T>(promise:Promise<T>,signal?:AbortSignal):Promise<T>{
+  if(!signal)return promise;
+  if(signal.aborted)return Promise.reject(signal.reason);
+  return new Promise((resolve,reject)=>{
+    const abort=()=>{signal.removeEventListener('abort',abort);reject(signal.reason);};
+    signal.addEventListener('abort',abort,{once:true});
+    promise.then(value=>{signal.removeEventListener('abort',abort);resolve(value);},error=>{signal.removeEventListener('abort',abort);reject(error);});
+  });
 }
+async function pauseNotion(ms:number,signal?:AbortSignal){
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{await cancellable(new Promise<void>(resolve=>{timer=setTimeout(resolve,ms);}),signal);}
+  finally{if(timer)clearTimeout(timer);}
+}
+async function paceNotion(token:string,signal?:AbortSignal) {
+  const prior=requestPace.get(token)||Promise.resolve();
+  const turn=prior.catch(()=>undefined).then(async()=>{
+    signal?.throwIfAborted();
+    const wait=Math.max(0,(nextRequestAt.get(token)||0)-Date.now());
+    if(wait)await pauseNotion(wait,signal);
+    signal?.throwIfAborted();nextRequestAt.set(token,Date.now()+350);
+  });
+  requestPace.set(token,turn);
+  const cleanup=()=>{if(requestPace.get(token)===turn)requestPace.delete(token);};
+  void turn.then(cleanup,cleanup);
+  if(nextRequestAt.size>128)nextRequestAt.delete(nextRequestAt.keys().next().value!);
+  await cancellable(turn,signal);
+}
+
 export async function notionRequest(settings: Settings, endpoint: string, method = 'GET', body?: any, attempt = 0): Promise<any> {
   if (!settings.notionToken.trim()) throw new Error('Configura el token de Notion para guardar cambios.');
   settings.notionSignal?.throwIfAborted();
-  await paceNotion(settings.notionToken);
+  await paceNotion(settings.notionToken,settings.notionSignal);
   settings.notionSignal?.throwIfAborted();
   try {
   const res = await fetch(`https://api.notion.com/v1/${endpoint}`, { method, headers: { Authorization: `Bearer ${settings.notionToken.trim()}`, 'Notion-Version': settings.notionApiVersion || ((endpoint.startsWith('data_sources/') || body?.parent?.data_source_id) ? '2026-03-11' : '2022-06-28'), 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: settings.notionSignal?AbortSignal.any([settings.notionSignal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000) });
@@ -53,7 +76,7 @@ export async function notionRequest(settings: Settings, endpoint: string, method
   if (res.status === 429 && attempt < 3) {
     const wait = Math.min(10, Math.max(1, Number(res.headers.get('retry-after')) || 1));
     nextRequestAt.set(settings.notionToken,Date.now()+wait*1000);
-    await new Promise(resolve => setTimeout(resolve, wait * 1000));
+    await pauseNotion(wait*1000,settings.notionSignal);
     return notionRequest(settings, endpoint, method, body, attempt + 1);
   }
   const text = await res.text(); let data:any; try {data=JSON.parse(text);} catch {throw new Error('Notion devolvió una respuesta no válida (HTTP ' + res.status + '). Intenta de nuevo en unos segundos.');} if (!res.ok) throw new Error(data.message || `Notion respondió ${res.status}`); if(method === 'PATCH' || method === 'DELETE' || (method === 'POST' && endpoint === 'pages')) clearReadBlocksCache(settings); return data;
