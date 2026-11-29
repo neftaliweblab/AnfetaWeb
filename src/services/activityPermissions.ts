@@ -31,10 +31,12 @@ export function canEditActivity(user: string, activity: Partial<NotionCalendarAc
   return !isActivityLocked(activity) && knownActor;
 }
 
-export function scheduleAtDrop(activity: NotionCalendarActivity, date: string, minutes: number) {
+export function scheduleAtDrop(activity: NotionCalendarActivity, date: string, minutes: number, snapMinutes = 15) {
   const duration = (Date.parse(activity.end) - Date.parse(activity.start)) / 60000;
   if (!Number.isFinite(duration) || duration <= 0 || duration > 840) throw new Error('Duración fuera de la jornada 08:00–22:00.');
-  const startMinute = Math.max(480, Math.min(Math.floor((1320 - duration) / 15) * 15, 480 + Math.round(minutes / 15) * 15));
+  const step = Number.isFinite(snapMinutes) && snapMinutes >= 5 && snapMinutes <= 60 && snapMinutes % 5 === 0 ? snapMinutes : 15;
+  const maxStart = Math.max(480, Math.floor((1320 - duration) / step) * step);
+  const startMinute = Math.max(480, Math.min(maxStart, 480 + Math.round(minutes / step) * step));
   const at = (value: number) => `${date}T${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}:00-06:00`;
   return { start: at(startMinute), end: at(startMinute + duration) };
 }

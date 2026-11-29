@@ -1,5 +1,13 @@
 "use client";
 import {calendarDropSchedule,calendarSaveError} from "@/lib/calendarDrag";
+import {
+  BoundedScheduleQueue,
+  CardMoveUiState,
+  classifyScheduleError,
+  formatScheduleRange,
+  isNoOpScheduleMove,
+  reconcileTimedOutSchedule,
+} from "@/lib/calendarScheduleQueue";
 import {mirrorVisibilityKey,calendarCopyVisible} from '@/lib/calendarMirrorVisibility';
 import {CalendarDisplaySettings} from './CalendarDisplaySettings';
 import {calendarGridInterval,calendarDisplayHeight,calendarDisplayWidth,calendarLabelDivisions} from '@/lib/calendarDisplayOptions';
@@ -233,6 +241,55 @@ export function CalendarHost({
   const [,setSaveRevision]=useState(0);
   const recentSaves=React.useRef(new Map<string,{activity:NotionCalendarActivity,until:number}>());
   const recentHandoffs=React.useRef(new Map<string,{activity:NotionCalendarActivity,until:number}>());
+  const scheduleQueueRef = React.useRef<BoundedScheduleQueue<boolean> | null>(null);
+  if (!scheduleQueueRef.current) {
+    scheduleQueueRef.current = new BoundedScheduleQueue<boolean>(8, () => setSaveRevision(v => v + 1));
+  }
+  const [cardMoveStates, setCardMoveStates] = useState<Record<string, CardMoveUiState>>({});
+  const cardMoveTimersRef = React.useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const cardConfirmedRef = React.useRef<Map<string, NotionCalendarActivity>>(new Map());
+  const latestCardSeqRef = React.useRef<Map<string, number>>(new Map());
+  const [activeDrag, setActiveDrag] = useState<{ pageId: string; person: string; durationMinutes: number; offsetY: number; title: string } | null>(null);
+  const activeDragRef = React.useRef(activeDrag);
+  activeDragRef.current = activeDrag;
+  const [dragPreview, setDragPreview] = useState<{ person: string; start: string; end: string; conflictTitle?: string } | null>(null);
+
+  const setCardMoveState = React.useCallback((pageId: string, state: CardMoveUiState | null, autoClearMs = 0) => {
+    const existingTimer = cardMoveTimersRef.current.get(pageId);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      cardMoveTimersRef.current.delete(pageId);
+    }
+    setCardMoveStates(prev => {
+      if (!state) {
+        if (!(pageId in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[pageId];
+        return copy;
+      }
+      return { ...prev, [pageId]: state };
+    });
+    if (state && autoClearMs > 0) {
+      const seq = state.seq;
+      const timer = setTimeout(() => {
+        cardMoveTimersRef.current.delete(pageId);
+        setCardMoveStates(prev => {
+          if (prev[pageId]?.seq !== seq) return prev;
+          const copy = { ...prev };
+          delete copy[pageId];
+          return copy;
+        });
+      }, autoClearMs);
+      cardMoveTimersRef.current.set(pageId, timer);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    return () => {
+      for (const timer of cardMoveTimersRef.current.values()) clearTimeout(timer);
+      cardMoveTimersRef.current.clear();
+    };
+  }, []);
 
   const scrollContainerRef = React.useRef<HTMLDivElement>(null);
   const autoScrollRaf = React.useRef<number | null>(null);
@@ -294,7 +351,11 @@ export function CalendarHost({
   }, [startAutoScroll, stopAutoScroll]);
 
   React.useEffect(() => {
-    const onDragEnd = () => stopAutoScroll();
+    const onDragEnd = () => {
+      stopAutoScroll();
+      setActiveDrag(null);
+      setDragPreview(null);
+    };
     window.addEventListener('dragend', onDragEnd);
     return () => {
       window.removeEventListener('dragend', onDragEnd);
@@ -696,6 +757,338 @@ export function CalendarHost({
   const handleUpdateActivity = React.useCallback(async (pageId: string, updates: Partial<NotionCalendarActivity> & { reviewer?: string; handoff?:boolean; reviewAction?:'return'|'reassign';note?:string;leaveVisualCopy?: boolean;titleDescription?:string;expectedTitle?:string;expectedStart?:string;expectedEnd?:string;allowOverlap?:boolean }) => {
     const original = activitiesListRef.current.find((a: NotionCalendarActivity) => a.pageId === pageId);
     if (!original || !canEditActivity(currentUser, original)) { setError('No puedes modificar esta actividad o está bloqueada.'); return false; }
+
+    const isScheduleMove =
+      Boolean(updates.start) &&
+      !updates.reviewer &&
+      !updates.reviewAction &&
+      !updates.handoff &&
+      updates.titleDescription === undefined &&
+      updates.ftfVerified === undefined &&
+      updates.status === undefined;
+
+    if (isScheduleMove && updates.start) {
+      const queue = scheduleQueueRef.current!;
+      const confirmedBase = cardConfirmedRef.current.get(pageId) || original;
+      const target = {
+        start: updates.start,
+        end: updates.end || confirmedBase.end,
+        ...(updates.person ? { person: updates.person } : {}),
+        ...(updates.allowOverlap ? { allowOverlap: true } : {}),
+      };
+
+      if (isNoOpScheduleMove(confirmedBase, target)) {
+        if (!queue.hasPending(pageId)) setCardMoveState(pageId, null);
+        return true;
+      }
+
+      const retryMove = () => {
+        void handleUpdateActivity(pageId, {
+          start: target.start,
+          end: target.end,
+          ...(target.person ? { person: target.person } : {}),
+          ...(target.allowOverlap ? { allowOverlap: true } : {}),
+        });
+      };
+
+      const applyRestored = (fallback: NotionCalendarActivity, seq: number) => {
+        if (latestCardSeqRef.current.get(pageId) !== seq) return;
+        setActivitiesList(prev => prev.map(a => a.pageId === pageId ? fallback : a));
+        setSelectedActivity(prev => prev?.pageId === pageId ? fallback : prev);
+      };
+
+      const commitConfirmed = (saved: NotionCalendarActivity, base: NotionCalendarActivity, seq: number, warning?: string) => {
+        if (latestCardSeqRef.current.get(pageId) !== seq) return;
+        if (!isUndoingRef.current && base && (saved.start !== base.start || saved.end !== base.end || saved.person !== base.person)) {
+          undoStackRef.current.push({
+            pageId,
+            previousSchedule: {
+              start: base.start,
+              end: base.end,
+              person: base.person,
+              status: base.status,
+            },
+            title: base.title || 'Actividad',
+          });
+          if (undoStackRef.current.length > 25) undoStackRef.current.shift();
+          setUndoCount(undoStackRef.current.length);
+        }
+        cardConfirmedRef.current.delete(pageId);
+        recentSaves.current.set(pageId, { activity: saved, until: Date.now() + 60000 });
+        setActivitiesList(prev => {
+          const next = prev.filter(a => a.pageId !== pageId && a.pageId !== 'review-mirror-' + pageId);
+          next.push(saved);
+          if (saved.reviewFlow?.State === 'pending' && saved.reviewFlow.LeaveVisualCopy === true && normalizePerson(saved.reviewFlow.OriginalPerson) !== normalizePerson(saved.person)) {
+            next.push({ ...saved, pageId: 'review-mirror-' + pageId, person: normalizePerson(saved.reviewFlow.OriginalPerson), isReviewMirror: true, title: '[COPIA REVISIÓN] ' + saved.title });
+          }
+          writeCalendarLocalCache(currentDate, next, syncCursorRef.current);
+          return next;
+        });
+        setSelectedActivity(prev => prev?.pageId === pageId ? saved : prev);
+        anfetaSync.broadcast({ type: 'ACTIVITY_UPDATED', confirmed: true, pageId, updates: saved });
+        const rangeLabel = formatScheduleRange(saved.start, saved.end);
+        setCardMoveState(pageId, {
+          status: 'saved',
+          label: rangeLabel ? `✓ Horario guardado: ${rangeLabel}` : '✓ Horario guardado',
+          detail: saved.title,
+          seq,
+        }, 4200);
+        showCreationResult(
+          true,
+          rangeLabel ? `Horario guardado: ${rangeLabel}` : 'Horario guardado',
+          saved.title,
+          saved.pageUrl,
+          pageId,
+          false,
+          { tone: 'success' }
+        );
+        const isBgWarning = warning && /copia Supabase|copia disponible/i.test(warning);
+        if (!isBgWarning) setError(warning || '');
+        window.dispatchEvent(new Event('anfeta_review_saved'));
+        if (saved.start) {
+          const date = mexicoDate(saved.start);
+          if (date !== currentDate) onSelectDate(date);
+        }
+      };
+
+      const enqueued = queue.enqueue(pageId, target, async (queuedTarget, seq) => {
+        const base = cardConfirmedRef.current.get(pageId) || confirmedBase;
+        const rangeLabel = formatScheduleRange(queuedTarget.start, queuedTarget.end);
+        setCardMoveState(pageId, {
+          status: 'saving',
+          label: 'Guardando horario…',
+          detail: rangeLabel ? `Guardando ${rangeLabel} en Notion` : 'Guardando en Notion…',
+          seq,
+          target: queuedTarget,
+        });
+        try {
+          const response = await offlineAwareFetch('/api/data', {
+            action: 'update-activity-schedule',
+            payload: {
+              id: pageId,
+              currentUser,
+              expectedTitle: base.title,
+              expectedStart: updates.expectedStart || base.start,
+              expectedEnd: updates.expectedEnd || base.end,
+              expectedStatus: base.status,
+              expectedPerson: base.person,
+              start: queuedTarget.start,
+              end: queuedTarget.end,
+              ...(queuedTarget.person ? { person: queuedTarget.person } : {}),
+              ...(queuedTarget.allowOverlap ? { allowOverlap: true } : {}),
+            },
+          });
+          const data = await readApiJson(response);
+          if (data.queued) {
+            applyRestored(base, seq);
+            cardConfirmedRef.current.delete(pageId);
+            setCardMoveState(pageId, null);
+            setError('Cambio guardado localmente. Se confirmará al recuperar conexión; la tarjeta conserva los datos del servidor.');
+            return false;
+          }
+          if (!response.ok || !data.success || !data.activity) {
+            throw calendarSaveError(data, response.status);
+          }
+          commitConfirmed(data.activity, base, seq, data.warning);
+          return true;
+        } catch (err: any) {
+          const classified = classifyScheduleError(err);
+
+          if (classified.shouldVerifyPersisted) {
+            setCardMoveState(pageId, {
+              status: 'verifying',
+              label: 'Comprobando en Notion…',
+              detail: 'La respuesta tardó; verificando si el horario se guardó.',
+              seq,
+              target: queuedTarget,
+            });
+            try {
+              const snapRes = await fetch('/api/data', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'activity-edit-snapshot', payload: { pageId } }),
+                signal: AbortSignal.timeout(15000),
+              });
+              const snapData = await readApiJson(snapRes);
+              if (snapRes.ok && snapData?.activity) {
+                const persisted: NotionCalendarActivity = { ...base, ...snapData.activity };
+                const outcome = reconcileTimedOutSchedule(queuedTarget, persisted);
+                if (outcome === 'persisted') {
+                  commitConfirmed(persisted, base, seq);
+                  return true;
+                }
+                applyRestored(persisted, seq);
+                cardConfirmedRef.current.delete(pageId);
+                recentSaves.current.delete(pageId);
+                setCardMoveState(pageId, {
+                  status: 'error',
+                  label: 'Tiempo agotado · sin guardar',
+                  detail: 'Comprobado en Notion: se conservó el horario anterior.',
+                  errorKind: 'timeout',
+                  canRetry: true,
+                  seq,
+                  target: queuedTarget,
+                });
+                showCreationResult(
+                  false,
+                  'No se confirmó a tiempo',
+                  'Comprobamos en Notion y el horario anterior sigue activo. Puedes reintentar.',
+                  undefined,
+                  pageId,
+                  false,
+                  { tone: 'warning', onRetry: retryMove, retryLabel: 'Reintentar movimiento' }
+                );
+                return false;
+              }
+            } catch {
+              // Verification itself timed out or failed; restore previous visible state with explicit uncertainty.
+            }
+            applyRestored(base, seq);
+            cardConfirmedRef.current.delete(pageId);
+            recentSaves.current.delete(pageId);
+            setCardMoveState(pageId, {
+              status: 'error',
+              label: 'Sin confirmar en Notion',
+              detail: 'Tiempo de espera agotado. Actualiza el calendario para comprobar o reintenta.',
+              errorKind: 'timeout',
+              canRetry: true,
+              seq,
+              target: queuedTarget,
+            });
+            showCreationResult(
+              false,
+              'Tiempo de espera agotado',
+              'No se pudo comprobar en Notion si el horario cambió. Actualiza o vuelve a intentar.',
+              undefined,
+              pageId,
+              false,
+              { tone: 'warning', onRetry: retryMove, retryLabel: 'Reintentar' }
+            );
+            return false;
+          }
+
+          applyRestored(base, seq);
+          if (!queue.isQueued(pageId)) cardConfirmedRef.current.delete(pageId);
+          recentSaves.current.delete(pageId);
+
+          if (classified.isConflict) {
+            setCardMoveState(pageId, null);
+            const match = typeof classified.message === 'string'
+              ? classified.message.match(/El horario se empalma con «([^»]+)».+Horario libre sugerido:\s*(\d{2}:\d{2})[–-](\d{2}:\d{2})/i)
+              : null;
+            const freeMatch = match
+              ? {
+                  start: mexicoDate(queuedTarget.start || base.start) + 'T' + match[2] + ':00-06:00',
+                  end: mexicoDate(queuedTarget.end || base.end) + 'T' + match[3] + ':00-06:00',
+                }
+              : undefined;
+            setScheduleConflict({
+              pageId,
+              conflictTitle: classified.conflictTitle || (match ? match[1] : 'otra actividad'),
+              suggestedSlot: classified.suggestedSlot || freeMatch,
+              updates: {
+                start: queuedTarget.start,
+                end: queuedTarget.end,
+                ...(queuedTarget.person ? { person: queuedTarget.person } : {}),
+              },
+            });
+            return false;
+          }
+
+          if (classified.kind === 'stale') {
+            window.dispatchEvent(new Event('anfeta_calendar_refresh'));
+          }
+
+          setCardMoveState(pageId, {
+            status: 'error',
+            label: classified.title,
+            detail: classified.message,
+            errorKind: classified.kind,
+            canRetry: classified.canRetry,
+            seq,
+            target: queuedTarget,
+          });
+          setError(classified.message);
+          showCreationResult(
+            false,
+            classified.title,
+            classified.message,
+            undefined,
+            pageId,
+            false,
+            {
+              tone: classified.kind === 'wait' ? 'warning' : 'error',
+              ...(classified.canRetry ? { onRetry: retryMove, retryLabel: 'Reintentar' } : {}),
+            }
+          );
+          return false;
+        } finally {
+          if (!queue.isQueued(pageId)) {
+            pending.current.delete(pageId);
+          }
+          setSaveRevision(v => v + 1);
+          if (!pending.current.size) window.dispatchEvent(new Event('anfeta_calendar_idle'));
+        }
+      });
+
+      if (!enqueued.accepted) {
+        const notice =
+          enqueued.reason === 'ALREADY_SAVING'
+            ? 'Esta actividad ya está guardando su horario. Espera un momento antes de moverla otra vez.'
+            : 'Hay varios movimientos en fila. Espera a que terminen antes de mover otra actividad.';
+        showCreationResult(true, 'Movimiento en espera', notice, undefined, pageId, false, { tone: 'warning' });
+        return false;
+      }
+
+      if (!cardConfirmedRef.current.has(pageId)) {
+        cardConfirmedRef.current.set(pageId, confirmedBase);
+      }
+      latestCardSeqRef.current.set(pageId, enqueued.seq);
+      pending.current.add(pageId);
+      mutationVersion.current++;
+      setError('');
+      setSaveRevision(v => v + 1);
+
+      const optimistic: NotionCalendarActivity = {
+        ...confirmedBase,
+        start: target.start,
+        end: target.end,
+        ...(target.person ? { person: target.person } : {}),
+      };
+      setActivitiesList(prev => prev.map(a => a.pageId === pageId ? optimistic : a));
+      setSelectedActivity(prev => prev?.pageId === pageId ? optimistic : prev);
+
+      if (enqueued.queuedImmediately) {
+        const rangeLabel = formatScheduleRange(target.start, target.end);
+        setCardMoveState(pageId, {
+          status: 'queued',
+          label: 'En espera…',
+          detail: rangeLabel ? `En fila para guardar ${rangeLabel}` : 'En fila para guardar horario',
+          seq: enqueued.seq,
+          target,
+        });
+        showCreationResult(
+          true,
+          'En espera para guardar',
+          `${confirmedBase.title}${rangeLabel ? ` → ${rangeLabel}` : ''}`,
+          undefined,
+          pageId,
+          true,
+          { tone: 'info' }
+        );
+      } else {
+        setCardMoveState(pageId, {
+          status: 'saving',
+          label: 'Guardando horario…',
+          detail: formatScheduleRange(target.start, target.end),
+          seq: enqueued.seq,
+          target,
+        });
+      }
+
+      return await enqueued.promise;
+    }
+
     if (pending.current.has(pageId)) { setError('Espera a que termine el guardado de esta actividad.'); return false; }
     pending.current.add(pageId); mutationVersion.current++; setError('');
     let expectedReviewUpdatedAt=original.reviewFlow?.UpdatedAt||null;
@@ -730,8 +1123,8 @@ export function CalendarHost({
       const response = await offlineAwareFetch('/api/data', { action:updates.titleDescription!==undefined?'update-activity-details':updates.start ? 'update-activity-schedule' : updates.reviewer || updates.person ? 'update-activity-assignee' : 'update-activity-status', payload:{id:pageId,currentUser,expectedTitle:original.title,expectedStart:original.start,expectedEnd:original.end,expectedStatus:original.status,expectedPerson:original.person,...((updates.reviewer||updates.reviewAction||updates.handoff)?{expectedReviewUpdatedAt}:{}),...updates,...(updates.start?{expectedStart:updates.expectedStart||original.start,expectedEnd:updates.expectedEnd||original.end}:{})} });
       const data = await response.json();
       if(data.queued){restoreSchedule();setError('Cambio guardado localmente. Se confirmará al recuperar conexión; la tarjeta conserva los datos del servidor.');return false;}
-      if (!response.ok || !data.success || !data.activity) throw calendarSaveError(data);
-      showCreationResult(true, 'Actividad guardada en Notion', original.title, data.activity?.pageUrl, pageId);
+      if (!response.ok || !data.success || !data.activity) throw calendarSaveError(data, response.status);
+      showCreationResult(true, 'Actividad guardada en Notion', original.title, data.activity?.pageUrl, pageId, false, { tone: 'success' });
       const saved: NotionCalendarActivity = updates.ftfVerified!==undefined?{...data.activity,checklistTotal:original.checklistTotal,checklistCompleted:original.checklistCompleted,checklistScanned:original.checklistScanned,checklistItems:original.checklistItems,completedChecks:original.completedChecks,todayChecklistCompleted:original.todayChecklistCompleted}:data.activity;
       if(updates.handoff){setVisiblePeople(prev=>prev.includes(saved.person)?prev:[...prev,saved.person]);if(Array.isArray(data.handoffCopies))for(const copy of data.handoffCopies)recentHandoffs.current.set(copy.pageId,{activity:copy,until:Date.now()+120000});}
       recentSaves.current.set(pageId,{activity:saved,until:Date.now()+60000});
@@ -767,7 +1160,7 @@ export function CalendarHost({
       if(updates.reviewer)rememberReviewFailure(pageId,error);
       return false;
     } finally { pending.current.delete(pageId);setSaveRevision(v=>v+1);if(!pending.current.size)window.dispatchEvent(new Event('anfeta_calendar_idle')); }
-  }, [currentUser, currentDate, onSelectDate]);
+  }, [currentUser, currentDate, onSelectDate, setCardMoveState]);
 
   const handleBatchScheduleChanges = React.useCallback(async (changes: BatchScheduleChange[], undoLabel: string) => {
     if (!changes.length) return false;
@@ -1199,9 +1592,57 @@ export function CalendarHost({
   };
 
   const cleanDragId=(id:unknown)=>String(id||'').replace(/-/g,'').toLowerCase();
+  const handleCardDragStateChange = React.useCallback(
+    (payload: { pageId: string; person: string; durationMinutes: number; offsetY: number; title: string } | null) => {
+      setActiveDrag(payload);
+      if (!payload) setDragPreview(null);
+    },
+    []
+  );
+  const handleColumnDragOver = (e: React.DragEvent, colPerson: string) => {
+    if (e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const dragging = activeDragRef.current;
+    if (!dragging) return;
+    const canvas = e.currentTarget.querySelector<HTMLElement>('[data-calendar-canvas]');
+    if (!canvas) return;
+    const activity = activitiesListRef.current.find(a => cleanDragId(a.pageId) === cleanDragId(dragging.pageId));
+    if (!activity) return;
+    try {
+      const rect = canvas.getBoundingClientRect();
+      const proposed = calendarDropSchedule(activity, currentDate, {
+        clientY: e.clientY,
+        canvasTop: rect.top,
+        offsetY: dragging.offsetY,
+        pixelsPerHour,
+        gridInterval,
+        canvasHeight: rect.height,
+        totalHours,
+      });
+      const conflict = calendarConflict(activitiesListRef.current, { ...activity, ...proposed, person: colPerson });
+      const conflictTitle = conflict?.title;
+      setDragPreview(prev => {
+        if (
+          prev &&
+          prev.person === colPerson &&
+          prev.start === proposed.start &&
+          prev.end === proposed.end &&
+          prev.conflictTitle === conflictTitle
+        ) {
+          return prev;
+        }
+        return { person: colPerson, start: proposed.start, end: proposed.end, conflictTitle };
+      });
+    } catch {
+      // Ignore transient dragover geometry errors
+    }
+  };
   const handleDropOnColumn = (e: React.DragEvent, colPerson: string) => {
     e.preventDefault();
     stopAutoScroll();
+    setDragPreview(null);
+    setActiveDrag(null);
     try {
       const dataStr = e.dataTransfer.getData('application/x-anfeta-activity') || e.dataTransfer.getData('text/plain');
       if (!dataStr) return;
@@ -1214,7 +1655,8 @@ export function CalendarHost({
 
       const canvas=e.currentTarget.querySelector<HTMLElement>('[data-calendar-canvas]');
       if(!canvas)throw Error('No se encontró el área del calendario para mover la actividad.');
-      const newSchedule=calendarDropSchedule(activity,currentDate,{clientY:e.clientY,canvasTop:canvas.getBoundingClientRect().top,offsetY:Number(offsetY),pixelsPerHour});
+      const canvasRect = canvas.getBoundingClientRect();
+      const newSchedule=calendarDropSchedule(activity,currentDate,{clientY:e.clientY,canvasTop:canvasRect.top,offsetY:Number(offsetY),pixelsPerHour,gridInterval,canvasHeight:canvasRect.height,totalHours});
 
       if (multiSelectedIdsRef.current.has(pageId) && multiSelectedIdsRef.current.size > 1) {
         const selectedCards = activitiesListRef.current.filter(
@@ -1240,6 +1682,10 @@ export function CalendarHost({
           }
           return;
         }
+      }
+
+      if (isNoOpScheduleMove(cardConfirmedRef.current.get(pageId) || activity, { ...newSchedule, person: reassignment ? colPerson : undefined })) {
+        return;
       }
 
       const moving={...activity,...newSchedule,person:colPerson};
@@ -1550,9 +1996,11 @@ export function CalendarHost({
                 return (
                   <div
                     key={person}
-                    onDragOver={(e) => {if(!e.dataTransfer.types.includes("Files")){e.preventDefault();e.dataTransfer.dropEffect="move";}}}
+                    onDragOver={(e) => handleColumnDragOver(e, person)}
                     onDrop={(e) => handleDropOnColumn(e, person)}
-                    className="min-w-0 border-r border-[#202832] flex flex-col"
+                    className={`min-w-0 border-r border-[#202832] flex flex-col transition-colors ${
+                      dragPreview?.person === person ? 'bg-cyan-950/15' : ''
+                    }`}
                     style={{ order:columnIndex*3+2,height: `${canvasHeight + 56}px`, flex: `1 0 ${columnWidth}px`, width: columnWidth }}
                   >
                     <CalendarColHeader
@@ -1620,28 +2068,84 @@ export function CalendarHost({
                           </div>
                         );
                       })()}
-                      {positioned.map(({ activity: act, overlapIndex, overlapTotal }, idx) => (
-                        <ActivityCard
-                          key={act.pageId || idx}
-                          activity={act}
-                          isSaving={pending.current.has(act.pageId)}
-                          onChecklistUpdated={handleCardChecklistUpdated}
-                          displayDate={currentDate}
-                          currentUser={currentUser}
-                          pixelsPerHour={pixelsPerHour}
-                          overlapIndex={overlapIndex}
-                          overlapTotal={overlapTotal}
-                          palette={calendarPalette}
-                          isSelected={selectedActivity?.pageId === act.pageId && isDetailOpen}
-                          isMultiSelected={multiSelectedIds.has(act.pageId)}
-                          multiSelectCount={multiSelectedActivities.length}
-                          multiSelectMode={multiSelectMode}
-                          activeViewer={activeViewers[act.pageId]?.user && normalizePerson(activeViewers[act.pageId]?.user) !== normalizePerson(currentUser) ? activeViewers[act.pageId]?.user : null}
-                          onSelectActivity={handleCardSelectActivity}
-                          onToggleMultiSelect={handleToggleMultiSelect}
-                          onUpdateActivity={handleUpdateActivity}
-                        />
-                      ))}
+                      {dragPreview && dragPreview.person === person && (() => {
+                        const startMin = mexicoMinutes(dragPreview.start);
+                        const endMin = mexicoMinutes(dragPreview.end);
+                        const previewTop = Math.max(0, ((startMin - 8 * 60) / 60) * pixelsPerHour);
+                        const previewHeight = Math.max(22, ((endMin - startMin) / 60) * pixelsPerHour);
+                        const rangeLabel = formatScheduleRange(dragPreview.start, dragPreview.end);
+                        const hasConflict = Boolean(dragPreview.conflictTitle);
+                        return (
+                          <div
+                            data-calendar-drop-preview="true"
+                            style={{ top: `${previewTop + 2}px`, height: `${previewHeight - 4}px` }}
+                            className={`pointer-events-none absolute inset-x-1 z-40 rounded-md border-2 border-dashed px-2 py-1 flex flex-col justify-between shadow-lg backdrop-blur-[1px] ${
+                              hasConflict
+                                ? 'border-amber-400 bg-amber-950/55 text-amber-100'
+                                : 'border-cyan-400 bg-cyan-950/50 text-cyan-100'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold">
+                              <span>{hasConflict ? '⚠ Empalme' : 'Mover aquí'}</span>
+                              <span className="rounded bg-black/50 px-1.5 py-0.2">{rangeLabel}</span>
+                            </div>
+                            {activeDrag?.title && previewHeight >= 40 && (
+                              <span className="truncate text-[10px] opacity-90">
+                                {hasConflict ? `Coincide con «${dragPreview.conflictTitle}»` : activeDrag.title}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
+                      {positioned.map(({ activity: act, overlapIndex, overlapTotal }, idx) => {
+                        const rawMove = cardMoveStates[act.pageId];
+                        const cardMoveProp = rawMove
+                          ? {
+                              status: rawMove.status,
+                              label: rawMove.label,
+                              detail: rawMove.detail,
+                              canRetry: rawMove.canRetry,
+                              onRetry:
+                                rawMove.canRetry && rawMove.target
+                                  ? () => {
+                                      const t = rawMove.target!;
+                                      void handleUpdateActivity(act.pageId, {
+                                        start: t.start,
+                                        end: t.end,
+                                        ...(t.person ? { person: t.person } : {}),
+                                        ...(t.allowOverlap ? { allowOverlap: true } : {}),
+                                      });
+                                    }
+                                  : undefined,
+                              onDismiss: () => setCardMoveState(act.pageId, null),
+                            }
+                          : undefined;
+                        return (
+                          <ActivityCard
+                            key={act.pageId || idx}
+                            activity={act}
+                            isSaving={pending.current.has(act.pageId)}
+                            isDraggingAny={Boolean(activeDrag)}
+                            moveState={cardMoveProp}
+                            onDragStateChange={handleCardDragStateChange}
+                            onChecklistUpdated={handleCardChecklistUpdated}
+                            displayDate={currentDate}
+                            currentUser={currentUser}
+                            pixelsPerHour={pixelsPerHour}
+                            overlapIndex={overlapIndex}
+                            overlapTotal={overlapTotal}
+                            palette={calendarPalette}
+                            isSelected={selectedActivity?.pageId === act.pageId && isDetailOpen}
+                            isMultiSelected={multiSelectedIds.has(act.pageId)}
+                            multiSelectCount={multiSelectedActivities.length}
+                            multiSelectMode={multiSelectMode}
+                            activeViewer={activeViewers[act.pageId]?.user && normalizePerson(activeViewers[act.pageId]?.user) !== normalizePerson(currentUser) ? activeViewers[act.pageId]?.user : null}
+                            onSelectActivity={handleCardSelectActivity}
+                            onToggleMultiSelect={handleToggleMultiSelect}
+                            onUpdateActivity={handleUpdateActivity}
+                          />
+                        );
+                      })}
                     </div>
                   </div>
                 );

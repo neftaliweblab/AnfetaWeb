@@ -98,11 +98,21 @@ interface ActivityCardProps {
   multiSelectCount?: number;
   multiSelectMode?: boolean;
   isSaving?: boolean;
+  isDraggingAny?: boolean;
+  moveState?: {
+    status: 'queued' | 'saving' | 'verifying' | 'saved' | 'error';
+    label: string;
+    detail?: string;
+    canRetry?: boolean;
+    onRetry?: () => void;
+    onDismiss?: () => void;
+  };
   activeViewer?: string | null;
   onChecklistUpdated?: (pageId:string,updates:Partial<NotionCalendarActivity>)=>void;
   onSelectActivity?: (activity: NotionCalendarActivity) => void;
   onToggleMultiSelect?: (activity: NotionCalendarActivity, shiftKey?: boolean) => void;
   onUpdateActivity?: (pageId: string, updates: Partial<NotionCalendarActivity>) => Promise<boolean | void> | void;
+  onDragStateChange?: (payload: { pageId: string; person: string; durationMinutes: number; offsetY: number; title: string } | null) => void;
 }
 
 function ActivityCardComponent({
@@ -118,11 +128,14 @@ function ActivityCardComponent({
   multiSelectCount = 0,
   multiSelectMode = false,
   isSaving = false,
+  isDraggingAny = false,
+  moveState,
   activeViewer,
   onChecklistUpdated,
   onSelectActivity,
   onToggleMultiSelect,
   onUpdateActivity,
+  onDragStateChange,
 }: ActivityCardProps) {
   const editable = canEditActivity(currentUser, activity);
   const [showPopup, setShowPopup] = useState(false);
@@ -154,9 +167,18 @@ function ActivityCardComponent({
   const [editError, setEditError] = useState('');
 
   const dragging=useRef(false);
+  const lastDragEndAt=useRef(0);
+  const [isDraggingSelf,setIsDraggingSelf]=useState(false);
   const contentEditing=useRef(false);
   const hoverTimer = useRef<NodeJS.Timeout | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (isDraggingAny) {
+      if (hoverTimer.current) clearTimeout(hoverTimer.current);
+      setShowHover(false);
+    }
+  }, [isDraggingAny]);
 
   const [checklistData, setChecklistData] = useState<ChecklistCardCacheEntry | null>(() => {
     const key = cleanCardId(activity.pageId);
@@ -483,10 +505,10 @@ function ActivityCardComponent({
 
   // Hover handlers con protección mejorada de zoom y colisiones en pantalla
   const handleMouseEnter = () => {
-    if(dragging.current)return;
+    if(dragging.current||isDraggingAny)return;
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
     hoverTimer.current = setTimeout(() => {
-      if (!dragging.current && cardRef.current) {
+      if (!dragging.current && !isDraggingAny && cardRef.current) {
         const rect = cardRef.current.getBoundingClientRect();
         const expectedWidth = popoverSize === "small" ? 360 : popoverSize === "large" ? 640 : popoverSize === "xl" ? 820 : 480;
         const fitsRight = rect.right + 14 + expectedWidth <= window.innerWidth;
@@ -541,7 +563,9 @@ function ActivityCardComponent({
   }, [contextMenu]);
 
   const historicalMove=/(?<![\p{L}\p{Nd}_])zREVISION(?![\p{L}\p{Nd}_])/iu.test(activity.status+' '+activity.title);
-  const canDrag=editable&&!isSaving&&!isCompleted&&!historicalMove;
+  const isActivelySaving = isSaving || moveState?.status === 'saving' || moveState?.status === 'verifying';
+  const isQueuedMove = moveState?.status === 'queued';
+  const canDrag=editable&&!isActivelySaving&&!isCompleted&&!historicalMove;
   if (interval.end <= interval.start) return null;
 
   return (
@@ -549,32 +573,63 @@ function ActivityCardComponent({
       <div
         ref={cardRef}
         draggable={canDrag}
-        aria-busy={isSaving}
-        title={isSaving?'Guardando movimiento en Notion…':undefined}
+        aria-busy={isActivelySaving || isQueuedMove}
+        title={
+          moveState?.status === 'saving'
+            ? moveState.label || 'Guardando horario…'
+            : moveState?.status === 'queued'
+            ? moveState.label || 'En espera para guardar horario…'
+            : moveState?.status === 'verifying'
+            ? moveState.label || 'Comprobando horario en Notion…'
+            : isSaving
+            ? 'Guardando horario…'
+            : undefined
+        }
+        onPointerDown={() => {
+          if (hoverTimer.current) clearTimeout(hoverTimer.current);
+          setShowHover(false);
+        }}
         onDragStart={(e) => {
           if (!canDrag) {
             e.preventDefault();
             return;
           }
           dragging.current=true;
+          setIsDraggingSelf(true);
           e.dataTransfer.effectAllowed="move";
           if (hoverTimer.current) clearTimeout(hoverTimer.current);
           setShowHover(false);
-          e.dataTransfer.setData(
-            "text/plain",
-            JSON.stringify({
-              pageId: activity.pageId,
-              person: activity.person,
-              durationHours,
-              offsetY: e.clientY - e.currentTarget.getBoundingClientRect().top,
-              multiSelected: isMultiSelected && multiSelectCount > 1,
-            })
-          );
-          e.dataTransfer.setData("application/x-anfeta-activity",e.dataTransfer.getData("text/plain"));
+          const rect = e.currentTarget.getBoundingClientRect();
+          const clampedOffsetY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+          const payload = {
+            pageId: activity.pageId,
+            person: activity.person,
+            durationHours,
+            offsetY: clampedOffsetY,
+            multiSelected: isMultiSelected && multiSelectCount > 1,
+          };
+          const serialized = JSON.stringify(payload);
+          e.dataTransfer.setData("text/plain", serialized);
+          e.dataTransfer.setData("application/x-anfeta-activity", serialized);
+          onDragStateChange?.({
+            pageId: activity.pageId,
+            person: activity.person,
+            durationMinutes,
+            offsetY: clampedOffsetY,
+            title: cleanTitle,
+          });
         }}
-        onDragEnd={() => {dragging.current=false;}}
+        onDragEnd={() => {
+          dragging.current=false;
+          lastDragEndAt.current=Date.now();
+          setIsDraggingSelf(false);
+          onDragStateChange?.(null);
+        }}
         onClick={(e) => {
           e.stopPropagation();
+          if (dragging.current || Date.now() - lastDragEndAt.current < 260) {
+            return;
+          }
           if (canDrag && onToggleMultiSelect && (e.ctrlKey || e.metaKey || e.shiftKey || multiSelectMode)) {
             onToggleMultiSelect(activity, e.shiftKey);
             return;
@@ -587,6 +642,8 @@ function ActivityCardComponent({
         onContextMenu={handleContextMenu}
         data-activity-card="true"
         data-activity-id={activity.pageId}
+        data-dragging={isDraggingSelf ? "true" : undefined}
+        data-move-status={moveState?.status || (isSaving ? "saving" : undefined)}
         data-multi-selected={isMultiSelected ? "true" : undefined}
         style={{
           top: `${top + 2}px`,
@@ -597,11 +654,25 @@ function ActivityCardComponent({
           ...(palette === "desktop" ? { borderLeftWidth: "4px", borderLeftColor: priorityBorderColor } : {}),
         }}
         className={`group ${activeViewer ? 'ring-2 ring-amber-400/90 shadow-[0_0_12px_rgba(251,191,36,0.35)] ' : ''}${['returned','handoff'].includes(activity.reviewFlow?.State||'')&&activity.reviewFlow?.Note?'ring-2 ring-amber-400 shadow-[0_0_14px_#fbbf2466]':''} absolute rounded-md border p-2 flex flex-col justify-between ${
-          editable ? "cursor-grab active:cursor-grabbing" : "cursor-default"
-        } transition-all select-none overflow-hidden ${isCompleted ? "opacity-45 hover:opacity-95 transition-opacity" : "opacity-100"} ${
+          canDrag ? "cursor-grab active:cursor-grabbing" : isActivelySaving ? "cursor-wait" : "cursor-default"
+        } transition-all select-none overflow-hidden ${
+          isDraggingSelf
+            ? "opacity-45 ring-2 ring-cyan-400 border-dashed scale-[0.985] z-40"
+            : isCompleted
+            ? "opacity-45 hover:opacity-95 transition-opacity"
+            : "opacity-100"
+        } ${
           palette === "desktop" ? `${desktopCardBg} ${desktopCardBorder}` : `${cardBg} ${cardBorder}`
         } ${
-          isMultiSelected
+          moveState?.status === 'saving' || moveState?.status === 'verifying'
+            ? "ring-2 ring-cyan-400/80 shadow-[0_0_14px_rgba(34,211,238,0.3)] z-35"
+            : moveState?.status === 'queued'
+            ? "ring-2 ring-sky-400/60 border-dashed z-30"
+            : moveState?.status === 'saved'
+            ? "ring-2 ring-emerald-400/75 shadow-[0_0_12px_rgba(52,211,153,0.3)]"
+            : moveState?.status === 'error'
+            ? "ring-2 ring-rose-500/80 shadow-[0_0_14px_rgba(244,63,94,0.35)] z-35"
+            : isMultiSelected
             ? "ring-2 ring-emerald-400 bg-emerald-950/35 shadow-[0_0_16px_rgba(52,211,153,0.45)] z-35"
             : isSelected
             ? "ring-2 ring-cyan-400 shadow-[0_0_15px_rgba(56,189,248,0.4)] z-30"
@@ -609,8 +680,57 @@ function ActivityCardComponent({
         }`}
       >
         {activity.ftfVerified&&!activity.isReviewMirror&&<span role="img" aria-label="Pasos FTF verificados para hoy" className="pointer-events-none absolute right-0 top-1/2 h-2/3 min-h-3 w-1.5 -translate-y-1/2 rounded-l-full bg-emerald-400 shadow-[-3px_0_12px_rgba(52,211,153,0.7)]"/>}
-        {/* Fila Superior: Badge P/R/T/S + Dominio + Overlap + Checklist Pill */}
-        {isSaving&&<span role="status" className="text-[10px] text-cyan-200 animate-pulse">Guardando en Notion…</span>}
+        {/* Estado de movimiento / guardado en la tarjeta */}
+        {(moveState || isSaving) && (
+          <div
+            role="status"
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            className={`mb-0.5 flex items-center justify-between gap-1 rounded px-1.5 py-0.5 text-[9.5px] font-semibold leading-tight border ${
+              moveState?.status === 'queued'
+                ? 'border-sky-500/50 bg-sky-950/85 text-sky-200'
+                : moveState?.status === 'saved'
+                ? 'border-emerald-500/60 bg-emerald-950/90 text-emerald-200'
+                : moveState?.status === 'error'
+                ? 'border-rose-500/60 bg-rose-950/90 text-rose-200'
+                : 'border-cyan-500/60 bg-cyan-950/90 text-cyan-200 animate-pulse'
+            }`}
+            title={moveState?.detail || moveState?.label}
+          >
+            <span className="truncate">
+              {moveState?.label || 'Guardando horario…'}
+            </span>
+            {moveState?.status === 'error' && (
+              <span className="flex items-center gap-1 shrink-0">
+                {moveState.canRetry && moveState.onRetry && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      moveState.onRetry?.();
+                    }}
+                    className="rounded bg-rose-500/30 hover:bg-rose-500/50 border border-rose-400/60 px-1 py-0.2 text-[9px] font-bold text-white cursor-pointer"
+                  >
+                    Reintentar
+                  </button>
+                )}
+                {moveState.onDismiss && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      moveState.onDismiss?.();
+                    }}
+                    aria-label="Cerrar aviso"
+                    className="rounded px-0.5 text-rose-300 hover:text-white cursor-pointer"
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            )}
+          </div>
+        )}
         <div className="flex items-center justify-between gap-1 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
             {canDrag && onToggleMultiSelect && (
@@ -640,12 +760,12 @@ function ActivityCardComponent({
                 ×{multiSelectCount}
               </span>
             )}
-            {editable && !isCompleted && !historicalMove && <button type="button" data-calendar-drag-handle="true" draggable={!isSaving}
-              disabled={isSaving} aria-label="Arrastrar actividad para cambiar horario" title="Arrastra para mover; si hay un empalme podrás revisarlo antes de guardar"
+            {editable && !isCompleted && !historicalMove && <button type="button" data-calendar-drag-handle="true" draggable={!isActivelySaving}
+              disabled={isActivelySaving} aria-label="Arrastrar actividad para cambiar horario" title={isActivelySaving ? "Guardando horario…" : "Arrastra para mover; si hay un empalme podrás revisarlo antes de guardar"}
               onMouseEnter={() => {if(hoverTimer.current)clearTimeout(hoverTimer.current);setShowHover(false);}}
               onMouseDown={() => {if(hoverTimer.current)clearTimeout(hoverTimer.current);setShowHover(false);}}
               onClick={e => { if (!(e.ctrlKey || e.metaKey || e.shiftKey || multiSelectMode)) e.stopPropagation(); }}
-              className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-cyan-950 hover:text-cyan-200 cursor-grab active:cursor-grabbing">
+              className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-cyan-950 hover:text-cyan-200 cursor-grab active:cursor-grabbing disabled:opacity-40 disabled:cursor-wait">
               <GripVertical className="h-3.5 w-3.5" />
             </button>}
             {/* Badge circular con inicial oficial (P, R, T, S) */}

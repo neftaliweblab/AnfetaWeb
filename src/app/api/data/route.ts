@@ -3327,7 +3327,29 @@ async function POSTLive(req: NextRequest) {
           });
         }
         return NextResponse.json({ success:true, activity, handoffCopies:input.handoff?await handoffMirrors(settings,mexicoDate(activity.start),new Date(Date.parse(mexicoDate(activity.start)+'T12:00:00Z')+86400000).toISOString().slice(0,10)).catch(()=>[]):undefined, warning:[page.__notificationWarning,page.__historyWarning,ftfWarning].filter(Boolean).join(' · ') || undefined });
-      } catch (error: any) { return NextResponse.json({ error: error instanceof Error ? error.message : 'No se pudo guardar la actividad.', code: error?.code, conflictTitle: error?.conflict?.title, suggestedSlot: error?.suggestedSlot }, { status: 400 }); }
+      } catch (error: any) {
+        const code = error?.code;
+        const status =
+          code === 'SCHEDULE_CONFLICT' || code === 'SCHEDULE_BUSY' || code === 'ACTIVITY_SAVING' || code === 'STALE_ACTIVITY'
+            ? 409
+            : code === 'SCHEDULE_WAIT_TIMEOUT' || code === 'TIMEOUT'
+            ? 504
+            : code === 'RATE_LIMITED'
+            ? 429
+            : code === 'PERMISSION_DENIED'
+            ? 403
+            : 400;
+        return NextResponse.json(
+          {
+            error: error instanceof Error ? error.message : 'No se pudo guardar la actividad.',
+            code,
+            conflictTitle: error?.conflict?.title,
+            suggestedSlot: error?.suggestedSlot,
+            retryAfterSeconds: error?.retryAfterSeconds,
+          },
+          { status }
+        );
+      }
     }
 
     if (action === 'save-activity-link') {

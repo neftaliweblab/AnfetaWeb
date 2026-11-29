@@ -10,6 +10,9 @@ export type CreationResult = {
   pageUrl?: string;
   pageId?: string;
   loading?: boolean;
+  tone?: "success" | "warning" | "info" | "error";
+  onRetry?: () => void;
+  retryLabel?: string;
 };
 
 const resultEvent = "anfeta_creation_result";
@@ -20,12 +23,23 @@ export function showCreationResult(
   detail?: string,
   pageUrl?: string,
   pageId?: string,
-  loading?: boolean
+  loading?: boolean,
+  options?: { tone?: CreationResult["tone"]; onRetry?: () => void; retryLabel?: string }
 ) {
   const url = pageUrl || (pageId && !pageId.includes('/') ? `https://www.notion.so/${pageId.replace(/-/g, '')}` : undefined);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent<CreationResult>(resultEvent, {
-      detail: { success, title, detail, pageUrl: url, pageId, loading },
+      detail: {
+        success,
+        title,
+        detail,
+        pageUrl: url,
+        pageId,
+        loading,
+        tone: options?.tone,
+        onRetry: options?.onRetry,
+        retryLabel: options?.retryLabel,
+      },
     }));
   }
 }
@@ -56,10 +70,10 @@ export function CreationFeedback() {
 
   if (!result) return null;
 
-  const isSuccess = result.success && !result.loading;
-  const isWarning = isSuccess && Boolean(result.detail);
-  const isError = !result.success && !result.loading;
-  const isLoading = Boolean(result.loading);
+  const isLoading = Boolean(result.loading) || result.tone === "info";
+  const isWarning = !isLoading && (result.tone === "warning" || (!result.tone && result.success && Boolean(result.detail)));
+  const isSuccess = !isLoading && !isWarning && (result.tone === "success" || result.success);
+  const isError = !isLoading && !isWarning && !isSuccess;
 
   const containerStyle = isLoading
     ? "border-cyan-500/50 bg-[#091522]/95 text-cyan-200 shadow-[0_10px_25px_rgba(0,0,0,0.5),0_0_15px_rgba(6,182,212,0.15)]"
@@ -110,17 +124,32 @@ export function CreationFeedback() {
           </p>
         )}
 
-        {result.pageUrl && (
-          <div className="pt-1 pl-6 flex items-center gap-2">
-            <a
-              href={result.pageUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[11px] font-semibold transition-all cursor-pointer shadow-sm active:scale-95 hover:shadow-[0_0_10px_rgba(16,185,129,0.3)]"
-            >
-              <ExternalLink size={12} />
-              <span>Abrir en Notion ↗</span>
-            </a>
+        {(result.pageUrl || result.onRetry) && (
+          <div className="pt-1 pl-6 flex items-center gap-2 flex-wrap">
+            {result.onRetry && (
+              <button
+                type="button"
+                onClick={() => {
+                  const retry = result.onRetry;
+                  setResult(null);
+                  retry?.();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-500/50 text-[11px] font-semibold transition-all cursor-pointer shadow-sm active:scale-95"
+              >
+                <span>↻ {result.retryLabel || "Reintentar"}</span>
+              </button>
+            )}
+            {result.pageUrl && (
+              <a
+                href={result.pageUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[11px] font-semibold transition-all cursor-pointer shadow-sm active:scale-95 hover:shadow-[0_0_10px_rgba(16,185,129,0.3)]"
+              >
+                <ExternalLink size={12} />
+                <span>Abrir en Notion ↗</span>
+              </a>
+            )}
           </div>
         )}
       </div>

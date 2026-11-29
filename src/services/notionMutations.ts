@@ -25,8 +25,11 @@ import {queryCalendarPages} from './notionCalendar';
 import {calendarConflict,nearbyFreeCalendarSlots, type CalendarSlot} from './calendarConflicts';
 import {calendarEntryAllowsOverlap,recordingCalendarTitle} from './calendarEntryPolicy';
 
-type Settings = { notionToken: string; currentUser: string; notionApiVersion?: string; notionDatabaseId?: string; notionDataSourceId?: string; notionSignal?: AbortSignal; deferReviewNotice?:(job:()=>Promise<void>)=>void };
+type Settings = { notionToken: string; currentUser: string; notionApiVersion?: string; notionDatabaseId?: string; notionDataSourceId?: string; notionSignal?: AbortSignal; scheduleWaitMs?: number; deferReviewNotice?:(job:()=>Promise<void>)=>void };
 type Property = { type: string; [key: string]: any };
+function codedError(message: string, code: string, extra?: Record<string, any>) {
+  return Object.assign(new Error(message), { code, ...(extra || {}) });
+}
 export function validateSchedule(start: string, end: string) {
   const format = /^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2}):00-06:00$/;
   const a = format.exec(start || ''), b = format.exec(end || '');
@@ -72,27 +75,82 @@ export async function notionRequest(settings: Settings, endpoint: string, method
   settings.notionSignal?.throwIfAborted();
   try {
   const res = await fetch(`https://api.notion.com/v1/${endpoint}`, { method, headers: { Authorization: `Bearer ${settings.notionToken.trim()}`, 'Notion-Version': settings.notionApiVersion || ((endpoint.startsWith('data_sources/') || body?.parent?.data_source_id) ? '2026-03-11' : '2022-06-28'), 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: settings.notionSignal?AbortSignal.any([settings.notionSignal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000) });
-  if(res.status===401)throw new Error('La credencial de Notion no es válida o fue revocada. Revisa la integración configurada en ANFETA.');
-  if (res.status === 429 && attempt < 3) {
+  if(res.status===401)throw codedError('La credencial de Notion no es válida o fue revocada. Revisa la integración configurada en ANFETA.','PERMISSION_DENIED');
+  if (res.status === 429) {
     const wait = Math.min(10, Math.max(1, Number(res.headers.get('retry-after')) || 1));
     nextRequestAt.set(settings.notionToken,Date.now()+wait*1000);
-    await pauseNotion(wait*1000,settings.notionSignal);
-    return notionRequest(settings, endpoint, method, body, attempt + 1);
+    if (attempt < 3) {
+      await pauseNotion(wait*1000,settings.notionSignal);
+      return notionRequest(settings, endpoint, method, body, attempt + 1);
+    }
+    throw codedError('Notion alcanzó el límite temporal de solicitudes. Espera unos segundos y vuelve a intentar.','RATE_LIMITED',{retryAfterSeconds:wait});
   }
-  const text = await res.text(); let data:any; try {data=JSON.parse(text);} catch {throw new Error('Notion devolvió una respuesta no válida (HTTP ' + res.status + '). Intenta de nuevo en unos segundos.');} if (!res.ok) throw new Error(data.message || `Notion respondió ${res.status}`); if(method === 'PATCH' || method === 'DELETE' || (method === 'POST' && endpoint === 'pages')) clearReadBlocksCache(settings); return data;
+  const text = await res.text(); let data:any; try {data=JSON.parse(text);} catch {throw new Error('Notion devolvió una respuesta no válida (HTTP ' + res.status + '). Intenta de nuevo en unos segundos.');}
+  if (!res.ok) {
+    if (res.status === 403) throw codedError(data.message || 'Sin permisos en Notion para editar esta actividad.','PERMISSION_DENIED');
+    throw new Error(data.message || `Notion respondió ${res.status}`);
+  }
+  if(method === 'PATCH' || method === 'DELETE' || (method === 'POST' && endpoint === 'pages')) clearReadBlocksCache(settings); return data;
   } catch(error) {
-    if(error instanceof Error && (error.name==='TimeoutError'||error.name==='AbortError'))throw new Error(method==='GET'||endpoint.endsWith('/query')?'Notion tardó demasiado en responder. Las actividades visibles se conservan; intenta actualizar.':'Notion no confirmó el guardado a tiempo. Actualiza la actividad antes de repetir para comprobar si el cambio se guardó.');
+    if(error instanceof Error && (error.name==='TimeoutError'||error.name==='AbortError'))throw codedError(method==='GET'||endpoint.endsWith('/query')?'Notion tardó demasiado en responder. Las actividades visibles se conservan; intenta actualizar.':'Notion no confirmó el guardado a tiempo. Comprobaremos el estado guardado antes de repetir.','TIMEOUT');
     throw error;
   }
 }
 function titleOf(page: any) { return Object.values(page.properties || {}).filter((p: any) => p.type === 'title').flatMap((p: any) => p.title || []).map((t: any) => t.plain_text || t.text?.content || '').join(''); }
 const mutationLocks = new Set<string>();
-const scheduleLocks=new Set<string>();
+type ScheduleQueueState = { tail: Promise<void>; pending: number };
+const scheduleQueues = new Map<string, ScheduleQueueState>();
+const MAX_SCHEDULE_QUEUE = 8;
+const DEFAULT_SCHEDULE_WAIT_MS = 20000;
 async function withCalendarSchedule<T>(settings:Settings,run:()=>Promise<T>):Promise<T>{
   const key=operationKey(settings.notionToken,'calendar-schedule');
-  if(scheduleLocks.has(key))throw new Error('Se está guardando otro horario. Espera y vuelve a intentar.');
-  scheduleLocks.add(key);
-  try{return await withActivityLease(key,run);}finally{scheduleLocks.delete(key);}
+  const existing=scheduleQueues.get(key);
+  if(existing && existing.pending>=MAX_SCHEDULE_QUEUE){
+    throw codedError('Hay varios horarios guardándose en fila. Espera unos segundos y vuelve a intentar.','SCHEDULE_BUSY');
+  }
+  const waitBudgetMs=Math.max(50,Number(settings.scheduleWaitMs)||DEFAULT_SCHEDULE_WAIT_MS);
+  const waitStartedAt=Date.now();
+  const hadPending=Boolean(existing && existing.pending>0);
+  const priorTail=existing?.tail||Promise.resolve();
+  let releaseSlot!:()=>void;
+  const myTurnDone=new Promise<void>(resolve=>{releaseSlot=resolve;});
+  const state:ScheduleQueueState=existing||{tail:Promise.resolve(),pending:0};
+  state.pending++;
+  state.tail=priorTail.catch(()=>undefined).then(()=>myTurnDone);
+  scheduleQueues.set(key,state);
+  let released=false;
+  const release=()=>{
+    if(released)return;
+    released=true;
+    state.pending=Math.max(0,state.pending-1);
+    if(state.pending===0 && scheduleQueues.get(key)===state){
+      scheduleQueues.delete(key);
+    }
+    releaseSlot();
+  };
+  try{
+    if(hadPending){
+      const waitTimeout=AbortSignal.timeout(waitBudgetMs);
+      const waitSignal=settings.notionSignal?AbortSignal.any([settings.notionSignal,waitTimeout]):waitTimeout;
+      try{
+        await cancellable(priorTail,waitSignal);
+      }catch{
+        if(settings.notionSignal?.aborted){
+          throw codedError('Se canceló el guardado del horario.','TIMEOUT');
+        }
+        throw codedError('Otro horario tardó demasiado en guardarse. Espera unos segundos y vuelve a intentar.','SCHEDULE_WAIT_TIMEOUT');
+      }
+    }
+    const remainingLeaseWait=Math.max(0,waitBudgetMs-(Date.now()-waitStartedAt));
+    return await withActivityLease(key,run,{
+      waitMs:Math.min(15000,remainingLeaseWait),
+      signal:settings.notionSignal,
+      busyCode:'SCHEDULE_BUSY',
+      busyMessage:'Otra sesión está guardando un horario en este momento. Espera unos segundos y vuelve a intentar.',
+    });
+  }finally{
+    release();
+  }
 }
 export async function calendarScheduleAvailability(settings:Settings,moving:CalendarSlot){
   if(!Number.isFinite(Date.parse(moving.start))||!Number.isFinite(Date.parse(moving.end))||Date.parse(moving.end)<=Date.parse(moving.start))throw new Error('No se pudo verificar el horario de la actividad.');
@@ -124,7 +182,7 @@ async function assertFreeCalendarSchedule(settings:Settings,moving:CalendarSlot,
 }
 export async function mutateActivity(settings: Settings, actor: string, id: string, updates: any, cached?: any) {
   const key = settings.notionToken + ':' + id;
-  if (mutationLocks.has(key)) throw new Error('La actividad se está guardando; espera antes de reenviarla.');
+  if (mutationLocks.has(key)) throw codedError('Esta actividad ya se está guardando. Espera un momento antes de volver a moverla.','ACTIVITY_SAVING');
   mutationLocks.add(key);
   try {const bounded={...settings,notionSignal:settings.notionSignal?AbortSignal.any([settings.notionSignal,AbortSignal.timeout(110000)]):AbortSignal.timeout(110000)};const run=()=>withActivityLease(operationKey(settings.notionToken,id.replace(/-/g,'')),()=>mutateActivityUnlocked(bounded, actor, id, updates, cached));const changesSchedule=!!updates.start||!!updates.person&&!updates.reviewAction&&!updates.status&&!updates.reviewer;return await (changesSchedule?withCalendarSchedule(bounded,run):run()); }
   finally {mutationLocks.delete(key);}
@@ -138,8 +196,8 @@ async function mutateActivityUnlocked(settings: Settings, actor: string, id: str
   const ftfRollover=updates.ftfRollover===true;
   if(ftfRollover&&(!isFtfActivity(title)||!updates.expectedStart||!updates.expectedEditedAt||mexicoDate(updates.start||'')!==mexicoDate()||mexicoMinutes(new Date().toISOString())<300||mexicoDate(updates.expectedStart)>=mexicoDate()||updates.person||updates.reviewer||updates.reviewAction||updates.status||updates.title))throw Error('El traslado FTF solo admite la misma tarjeta y su horario confirmado.');
   if(updates.automationMove){const state=workflowState(notionStatusValue(calendarStatusField(page)?.[1]),title);if(!['pending','suspended'].includes(state)||/\b(?:zREVISION|FTF|ccale)\b/i.test(title)||Object.entries(page.properties||{}).some(([n,p]:any)=>/fij[oa]|fixed/i.test(n)&&p.checkbox))throw Error('La actividad ya no es un pendiente reprogramable. Actualiza su estado.');}
-  if(updates.expectedEditedAt && page.last_edited_time!==updates.expectedEditedAt)throw new Error('La actividad cambió en otro dispositivo. Actualiza antes de guardar.');
-  if(updates.expectedStatus!==undefined && (notionStatusValue(calendarStatusField(page)?.[1]))!==updates.expectedStatus)throw new Error('El estado cambió en otro dispositivo. Actualiza antes de guardar.');
+  if(updates.expectedEditedAt && page.last_edited_time!==updates.expectedEditedAt)throw codedError('La actividad cambió en otro dispositivo. Actualiza antes de guardar.','STALE_ACTIVITY');
+  if(updates.expectedStatus!==undefined && (notionStatusValue(calendarStatusField(page)?.[1]))!==updates.expectedStatus)throw codedError('El estado cambió en otro dispositivo. Actualiza antes de guardar.','STALE_ACTIVITY');
   const currentStatusName = calendarStatusField(page)?.[1]?.[calendarStatusField(page)![1].type]?.name || '';
   const currentWorkflowState = workflowState(currentStatusName, title);
   const isRevState = currentWorkflowState === 'review' || /(?<![\p{L}\p{Nd}_])(?:rtuzREVISION|rtuzR)(?![\p{L}\p{Nd}_])/iu.test(title);
@@ -160,9 +218,9 @@ async function mutateActivityUnlocked(settings: Settings, actor: string, id: str
     resolvedPerson = normalizePerson(cachedOrReadReviewFlow.OriginalPerson);
   }
   const activity = { ...cached, title, person: resolvedPerson, isLocked: locks || isActivityLocked(cached || {}) };
-  if(updates.expectedPerson!==undefined&&normalizePerson(updates.expectedPerson)!==normalizePerson(activity.person))throw new Error('El responsable cambió en otro dispositivo. Actualiza antes de guardar.');
-  if (!canEditActivity(actor, activity)) throw new Error('Tu sesión no tiene permiso para modificar esta actividad o está bloqueada.');
-  if (!ftfRollover && (updates.start || updates.end) && (workflowState(notionStatusValue(calendarStatusField(page)?.[1]),title)==='completed'||/(?<![\p{L}\p{Nd}_])zREVISION(?![\p{L}\p{Nd}_])/iu.test(title+' '+(notionStatusValue(calendarStatusField(page)?.[1]))))) throw new Error('La fecha de zREVISION es histórica. Reasigna primero la actividad a una fase activa antes de cambiar su horario.');
+  if(updates.expectedPerson!==undefined&&normalizePerson(updates.expectedPerson)!==normalizePerson(activity.person))throw codedError('El responsable cambió en otro dispositivo. Actualiza antes de guardar.','STALE_ACTIVITY');
+  if (!canEditActivity(actor, activity)) throw codedError('Tu sesión no tiene permiso para modificar esta actividad o está bloqueada.','PERMISSION_DENIED');
+  if (!ftfRollover && (updates.start || updates.end) && (workflowState(notionStatusValue(calendarStatusField(page)?.[1]),title)==='completed'||/(?<![\p{L}\p{Nd}_])zREVISION(?![\p{L}\p{Nd}_])/iu.test(title+' '+(notionStatusValue(calendarStatusField(page)?.[1]))))) throw codedError('La fecha de zREVISION es histórica. Reasigna primero la actividad a una fase activa antes de cambiar su horario.','PERMISSION_DENIED');
   const returned = updates.reviewAction === 'return';
   const reassigned = updates.reviewAction === 'reassign';
   const handoff=updates.handoff===true;
@@ -222,7 +280,7 @@ async function mutateActivityUnlocked(settings: Settings, actor: string, id: str
   }
   let reviewFlow: any;
   // La lectura del calendario recorta los bordes del título; comparar con la misma regla.
-  if(updates.expectedTitle!==undefined&&String(updates.expectedTitle).trim()!==title.trim())throw new Error('El nombre cambió desde que abriste el editor. Actualiza la actividad antes de guardar.');
+  if(updates.expectedTitle!==undefined&&String(updates.expectedTitle).trim()!==title.trim())throw codedError('El nombre cambió desde que abriste el editor. Actualiza la actividad antes de guardar.','STALE_ACTIVITY');
   if(updates.titleDescription!==undefined)updates={...updates,title:editActivityDescription(title,String(updates.titleDescription))};
   let nextTitle = title;
   const properties: Record<string, any> = {};
@@ -306,7 +364,7 @@ async function mutateActivityUnlocked(settings: Settings, actor: string, id: str
     validateSchedule(updates.start, updates.end);
     const date = fields.find(([name,p]) => p.type === 'date' && /^fecha por hacer$/i.test(name.trim()));
     if (!date) throw new Error('La página no tiene una propiedad de fecha editable.');
-    if((updates.expectedStart && !sameInstant(date[1].date?.start,updates.expectedStart))||(updates.expectedEnd && !sameInstant(date[1].date?.end,updates.expectedEnd))) throw new Error('El horario cambió desde que se preparó la propuesta; actualiza antes de moverla.');
+    if((updates.expectedStart && !sameInstant(date[1].date?.start,updates.expectedStart))||(updates.expectedEnd && !sameInstant(date[1].date?.end,updates.expectedEnd))) throw codedError('El horario cambió desde que se preparó la propuesta; actualiza antes de moverla.','STALE_ACTIVITY');
     const previousStart=date[1].date?.start;
     if(previousStart&&mexicoDate(updates.start)>mexicoDate(previousStart)){
       const verification=ftfField(page);if(verification?.[1].checkbox)properties[verification[0]]={checkbox:false};
@@ -452,10 +510,21 @@ async function mutateActivityUnlocked(settings: Settings, actor: string, id: str
   if (updates.start) {
     const old:any = fields.find(([name,p])=>p.type === 'date' && /^fecha por hacer$/i.test(name.trim()))?.[1]?.date;
     if(old?.start !== updates.start || old?.end !== updates.end) {
-      try {
-        const text='[ANFETA_WEB_MOVE_V1]'+Buffer.from(JSON.stringify({fromStart:old?.start,fromEnd:old?.end,toStart:updates.start,toEnd:updates.end,updatedAt:new Date().toISOString(),updatedBy:actor})).toString('base64');
-        await appendInternalMetadata(settings,id,text);
-      } catch(error) {updated.__historyWarning='El horario se guardó, pero no se pudo guardar su historial. '+(error instanceof Error?error.message:'');}
+      const text='[ANFETA_WEB_MOVE_V1]'+Buffer.from(JSON.stringify({fromStart:old?.start,fromEnd:old?.end,toStart:updates.start,toEnd:updates.end,updatedAt:new Date().toISOString(),updatedBy:actor})).toString('base64');
+      if (settings.deferReviewNotice) {
+        // Persist move audit metadata outside the schedule lock so back-to-back drags stay fast.
+        settings.deferReviewNotice(async () => {
+          try {
+            await appendInternalMetadata({ ...settings, notionSignal: undefined }, id, text);
+          } catch (error) {
+            console.warn('No se pudo guardar el historial de movimiento:', error instanceof Error ? error.message : '');
+          }
+        });
+      } else {
+        try {
+          await appendInternalMetadata(settings,id,text);
+        } catch(error) {updated.__historyWarning='El horario se guardó, pero no se pudo guardar su historial. '+(error instanceof Error?error.message:'');}
+      }
     }
   }
   if (reviewFlow) {

@@ -38,25 +38,35 @@ assert.throws(()=>planDurationCascade([first,{...second,isLocked:true}],id,'Neft
 assert.throws(()=>planDurationCascade([{...first,start:at('21:00'),end:at('22:00')}],id,'Neftali',15),/22:00/);
 assert.throws(()=>planDurationCascade([{...first,end:at('10:15')}],id,'Neftali',-15),/mínima/);
 const page=(pageId,start,end)=>({id:pageId,properties:{Name:{type:'title',title:[{plain_text:pageId===id?'Trabajo':'Ocupada'}]},'Assignee/Ejecutor Principal':{type:'people',people:[{name:'Neftali'}]},Estado:{type:'status',status:{name:'Por hacer'}},'Fecha POR Hacer':{type:'date',date:{start,end}}}});
-let writes=0,conflicts=true;
-global.fetch=async(url,options={})=>{
- assert.ok(String(url).startsWith('https://api.notion.com/'));
- const target=String(url).split('/v1/')[1];
- let data;
- if(target==='pages/'+id&&(!options.method||options.method==='GET'))data=page(id,at('08:00'),at('09:00'));
- else if(target.endsWith('/query'))data={results:conflicts?[page(other,at('10:30'),at('12:00'))]:[],has_more:false};
- else if(target.startsWith('data_sources/'))data={properties:{'Fecha POR Hacer':{type:'date'}}};
- else if(target==='pages/'+id&&options.method==='PATCH'){writes++;data=page(id,at('10:00'),at('11:00'));}
- else if(target.startsWith('blocks/')&&options.method==='PATCH')data={results:[]};
- else throw Error('Unexpected request '+target);
- return new Response(JSON.stringify(data),{status:200});
-};
-(async()=>{
- const {mutateActivity}=require(root+'/src/services/notionMutations.ts'),settings={notionToken:'TEST_CONFLICT_ONLY',currentUser:'Neftali'};
- const updates={start:at('10:00'),end:at('11:00'),expectedStart:at('08:00'),expectedEnd:at('09:00')};
- await assert.rejects(()=>mutateActivity(settings,'Neftali',id,updates),/empalma.*Ocupada/);assert.equal(writes,0);
- conflicts=false;await mutateActivity(settings,'Neftali',id,updates);assert.equal(writes,1);
- const first=mutateActivity(settings,'Neftali',id,updates);
- await assert.rejects(()=>mutateActivity(settings,'Neftali',other,updates),/otro horario/);await first;
+ let writes=0,conflicts=true,secondMoveSlot=at('12:00');
+ global.fetch=async(url,options={})=>{
+  assert.ok(String(url).startsWith('https://api.notion.com/'));
+  const target=String(url).split('/v1/')[1];
+  let data;
+  if(target==='pages/'+id&&(!options.method||options.method==='GET'))data=page(id,at('08:00'),at('09:00'));
+  else if(target==='pages/'+other&&(!options.method||options.method==='GET'))data=page(other,at('14:00'),at('15:00'));
+  else if(target.endsWith('/query'))data={results:conflicts?[page(other,at('10:30'),at('12:00'))]:writes>=2?[page(id,at('10:00'),at('11:00'))]:[],has_more:false};
+  else if(target.startsWith('data_sources/'))data={properties:{'Fecha POR Hacer':{type:'date'}}};
+  else if(target==='pages/'+id&&options.method==='PATCH'){writes++;data=page(id,at('10:00'),at('11:00'));}
+  else if(target==='pages/'+other&&options.method==='PATCH'){writes++;data=page(other,secondMoveSlot,at('13:00'));}
+  else if(target.startsWith('blocks/')&&(!options.method||options.method==='GET'))data={results:[]};
+  else if(target.startsWith('blocks/')&&options.method==='PATCH')data={results:[]};
+  else throw Error('Unexpected request '+target);
+  return new Response(JSON.stringify(data),{status:200});
+ };
+ (async()=>{
+  const {mutateActivity}=require(root+'/src/services/notionMutations.ts'),settings={notionToken:'TEST_CONFLICT_ONLY',currentUser:'Neftali'};
+  const updates={start:at('10:00'),end:at('11:00'),expectedStart:at('08:00'),expectedEnd:at('09:00')};
+  await assert.rejects(()=>mutateActivity(settings,'Neftali',id,updates),/empalma.*Ocupada/);assert.equal(writes,0);
+  conflicts=false;await mutateActivity(settings,'Neftali',id,updates);assert.equal(writes,1);
+  // Two concurrent moves serialize cleanly: second waits for first, re-checks conflicts, and succeeds on a free slot.
+  const first=mutateActivity(settings,'Neftali',id,updates);
+  const second=mutateActivity(settings,'Neftali',other,{start:at('12:00'),end:at('13:00'),expectedStart:at('14:00'),expectedEnd:at('15:00')});
+  await Promise.all([first,second]);
+  assert.equal(writes,3);
+  // A concurrent move onto the same slot as the first is still protected by serialized conflict validation.
+  const third=mutateActivity(settings,'Neftali',id,updates);
+  await assert.rejects(()=>mutateActivity(settings,'Neftali',other,{start:at('10:00'),end:at('11:00'),expectedStart:at('14:00'),expectedEnd:at('15:00')}),/empalma/);
+  await third;
  console.log('OK: empalmes reales, límites, personas, espejos, sugerencias, cero escrituras en conflicto, lectura fresca y coordinación de horarios. Notion simulado.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
