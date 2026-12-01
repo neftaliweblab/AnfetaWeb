@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { PERSON_METADATA, normalizePerson } from "@/services/identityNormalizer";
 import { openNotionPage } from "@/services/windowsIntegration";
+import { HelpGuideBanner } from "@/components/HelpGuideLink";
 
 interface PlanBContingencyModalProps {
   currentUser: string;
@@ -116,6 +117,12 @@ export function PlanBContingencyModal({
 
         {/* Cuerpo scrollable */}
         <div className="min-h-0 overflow-y-auto px-5 py-4 sm:px-6 space-y-4">
+          <HelpGuideBanner
+            slug="plan-b-contingencia"
+            prompt={!isOnline ? "¿Sin conexión o caída del servidor?" : "¿Necesitas ayuda con el Plan B?"}
+            description="Consulta cómo entrar directo a Notion y qué hace el modo solo lectura."
+            alert={!isOnline}
+          />
           {/* Diagnóstico del estado del sistema */}
           <div className="rounded-xl border border-slate-700/60 bg-[#111c29] p-3.5 space-y-2">
             <h3 className="text-xs font-semibold text-slate-300 flex items-center gap-2">

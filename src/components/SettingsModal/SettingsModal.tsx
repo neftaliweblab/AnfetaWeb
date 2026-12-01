@@ -45,6 +45,7 @@ import {
 import { normalizePerson } from "@/services/identityNormalizer";
 
 import { DropboxConnectModal } from "@/components/DropboxConnectModal/DropboxConnectModal";
+import { HelpGuideBanner, HelpGuideLink } from "@/components/HelpGuideLink";
 import {
   ModalPositionMode,
   getModalPositionConfig,
@@ -737,6 +738,18 @@ export function SettingsModal({
           {saveError&&<p role="alert" className="text-red-300">{saveError}</p>}
 
           <section id="settings-general" hidden={settingsSection !== "general"} className="space-y-4">
+          <HelpGuideBanner
+            slug="extension-navegador"
+            prompt="¿Necesitas ayuda configurando ANFETA?"
+            description="Consulta la guía de la extensión, tu usuario, posición de ventanas o atajos."
+            buttonLabel="Guía de extensión"
+            alert={Boolean(saveError)}
+            extraSlugs={[
+              { slug: "acceso-persona", label: "Usuario" },
+              { slug: "posicion-modales", label: "Ventanas" },
+              { slug: "atajos-teclado", label: "Atajos" },
+            ]}
+          />
           <p className="text-slate-400 leading-relaxed">Personaliza tu usuario, la posición de las ventanas y el acceso rápido.</p>
           {/* Identidad de Usuario en Windows */}
 
@@ -752,10 +765,11 @@ export function SettingsModal({
 
               </span>
 
-              <span className="text-[10px] font-mono text-[#38BDF8] bg-[#111822] px-2 py-0.5 rounded border border-[#223848]">
-
-                Tag: {userTag}
-
+              <span className="flex items-center gap-2">
+                <HelpGuideLink slug="acceso-persona" />
+                <span className="text-[10px] font-mono text-[#38BDF8] bg-[#111822] px-2 py-0.5 rounded border border-[#223848]">
+                  Tag: {userTag}
+                </span>
               </span>
 
             </label>
@@ -786,11 +800,14 @@ export function SettingsModal({
 
           {/* Posición de apertura de modales y hover preview (Prioridad John) */}
           <div className="bg-[#131B26] border border-[#253549] rounded-lg p-3 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-semibold text-cyan-300">
                 Posición de ventanas y vistas previas
               </label>
-              <span className="text-[10px] text-slate-400 font-mono">Pantallas y monitores</span>
+              <div className="flex items-center gap-2">
+                <HelpGuideLink slug="posicion-modales" />
+                <span className="text-[10px] text-slate-400 font-mono">Pantallas y monitores</span>
+              </div>
             </div>
             <p className="text-[10.5px] text-slate-400 leading-relaxed">
               Alinea los modales de actividades (calendario y tablas) y el popover de hover hacia el borde superior para no tapar el nombre del evento ni cortarse abajo en monitores secundarios.
@@ -880,11 +897,19 @@ export function SettingsModal({
 
           {/* Dropbox & Notion Config */}
 
-          <details className="rounded border border-cyan-900 bg-slate-900 p-3 space-y-2" aria-label="Atajo global de ANFETA Web">
+          <details className="rounded border border-cyan-900 bg-slate-900 p-3 space-y-2.5" aria-label="Atajo global de ANFETA Web">
 
-            <summary className="cursor-pointer font-semibold text-cyan-200">Atajos para abrir y minimizar ANFETA</summary>
+            <summary className="cursor-pointer font-semibold text-cyan-200">Atajos para abrir y minimizar ANFETA (Extensión v1.1.6)</summary>
 
-            <div className="rounded border border-emerald-800 bg-emerald-950/20 p-3 space-y-1"><strong>Sin extensión: atajos internos de módulos y acceso nativo de Windows</strong><p>Dentro de ANFETA (sin extensión): <kbd>Alt+C</kbd> o <kbd>Alt+Q</kbd> alternan Buscador ↔ Calendario, y <kbd>Alt+1</kbd> (Buscador), <kbd>Alt+2</kbd> (Calendario), <kbd>Alt+3</kbd> (Avance Diario), <kbd>Alt+4</kbd> (Mensajes), <kbd>Alt+5</kbd> (Recordatorios) cambian directo de módulo.</p><p>Para abrir/cambiar a la app desde Windows sin extensión: ancla ANFETA a la barra y usa Win + su número; Win + flecha abajo minimiza la ventana.</p></div>
+            <HelpGuideBanner
+              slug="extension-navegador"
+              prompt="¿Necesitas ayuda instalando la extensión o activando Global?"
+              description="Sigue el paso a paso ilustrado para Chrome, Edge o Brave."
+              buttonLabel="Consulta la guía"
+              extraSlugs={[{ slug: "atajos-teclado", label: "Atajos sin extensión" }]}
+            />
+
+            <div className="rounded border border-emerald-800 bg-emerald-950/20 p-3 space-y-1"><div className="flex items-center justify-between gap-2"><strong>Sin extensión: atajos internos de módulos y acceso nativo de Windows</strong><HelpGuideLink slug="atajos-teclado" label="Guía atajos" /></div><p>Dentro de ANFETA (sin extensión): <kbd>Alt+C</kbd> o <kbd>Alt+Q</kbd> alternan Buscador ↔ Calendario, y <kbd>Alt+1</kbd> (Buscador), <kbd>Alt+2</kbd> (Calendario), <kbd>Alt+3</kbd> (Avance Diario), <kbd>Alt+4</kbd> (Mensajes), <kbd>Alt+5</kbd> (Recordatorios) cambian directo de módulo.</p><p>Para abrir/cambiar a la app desde Windows sin extensión: ancla ANFETA a la barra y usa Win + su número; Win + flecha abajo minimiza la ventana.</p></div>
 
             <details className="rounded border border-amber-800 p-3"><summary className="cursor-pointer">¿La extensión desapareció o dejó de responder?</summary><p>Una extensión descomprimida usa los archivos de la carpeta seleccionada: no muevas ni borres esa carpeta. Extrae el ZIP y ejecuta Preparar-carpeta.ps1 para copiarlo a %LOCALAPPDATA%\ANFETA\Extension. El script solo prepara archivos; después debes seleccionar esa carpeta en Cargar descomprimida. No desinstales la anterior antes de revisar sus atajos.</p><p>Si sigue listada: habilítala, pulsa Recargar y revisa Atajos de extensiones → Global. Usa el mismo perfil y mantén el navegador abierto. Que el service worker aparezca inactivo es normal: se reactiva al pulsar el atajo. Si realmente falta, revisa el perfil y las políticas del equipo; la app no puede reinstalarla automáticamente.</p></details>
 
@@ -892,7 +917,10 @@ export function SettingsModal({
 
             <p><strong>Ctrl+Shift+8</strong> abre, enfoca o minimiza ANFETA; <strong>Ctrl+Shift+9</strong> alterna Buscador ↔ Calendario y <strong>Alt+Shift+M</strong> avanza al siguiente módulo. Requiere instalar la extensión y mantener el navegador ejecutándose.</p>
 
-            <a href="/downloads/anfeta-hotkey.zip?v=1.1.6" download="anfeta-hotkey-1.1.6.zip" className="inline-block rounded bg-cyan-900 px-3 py-2 text-white">Descargar extensión v1.1.6</a>
+            <div className="flex flex-wrap items-center gap-2">
+              <a href="/downloads/anfeta-hotkey.zip?v=1.1.6" download="anfeta-hotkey-1.1.6.zip" className="inline-block rounded bg-cyan-900 px-3 py-2 text-white">Descargar extensión v1.1.6</a>
+              <HelpGuideLink slug="extension-navegador" label="Guía de instalación" className="py-1.5 px-2.5" />
+            </div>
 
             <details className="text-slate-300"><summary className="cursor-pointer">Cómo instalarla</summary><ol className="list-decimal pl-5 space-y-1 mt-2"><li>Descarga el ZIP nuevo (v1.1.6) y extráelo en una carpeta permanente. No lo cargues directamente desde el ZIP.</li><li>Abre la página de extensiones de Chrome, Edge o Brave y activa Modo de desarrollador.</li><li>Pulsa Cargar descomprimida y selecciona la carpeta que contiene manifest.json (si ya la tenías, reemplaza los archivos y pulsa Recargar).</li><li>En Atajos de extensiones, verifica la combinación asignada y el alcance Global.</li><li>Usa el mismo perfil que tu sesión de ANFETA. Si la PWA no se puede detectar, se abrirá una ventana Web dedicada.</li></ol></details>
 
@@ -900,16 +928,28 @@ export function SettingsModal({
 
           </section>
           <section id="settings-notion" hidden={settingsSection !== "notion"} className="space-y-4">
+          <HelpGuideBanner
+            slug="config-notion"
+            prompt={
+              (testStatus && !testStatus.ok) || (notionSyncStatus && !notionSyncStatus.ok)
+                ? "¿Te atoraste conectando Notion?"
+                : "¿Necesitas ayuda configurando Notion o reportes FTF?"
+            }
+            description="Consulta cómo validar el token, abrir en la app de Notion o configurar reportes."
+            buttonLabel="Consulta la guía"
+            alert={Boolean((testStatus && !testStatus.ok) || (notionSyncStatus && !notionSyncStatus.ok))}
+            extraSlugs={[{ slug: "config-reportes-ftf", label: "Reportes FTF" }]}
+          />
           <p className="text-slate-400 leading-relaxed">Conecta Notion y administra los enlaces de tus actividades. Los reportes por correo se gestionan por separado.</p>
           <div className="space-y-2.5 pt-2 border-t border-[#1C2735]">
 
-            <span className="font-semibold text-[#F1F5F9] flex items-center gap-2">
-
-              <Database className="w-3.5 h-3.5 text-[#A855F7]" />
-
-              Conexión con Notion
-
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#F1F5F9] flex items-center gap-2">
+                <Database className="w-3.5 h-3.5 text-[#A855F7]" />
+                Conexión con Notion
+              </span>
+              <HelpGuideLink slug="config-notion" />
+            </div>
 
             <div className="space-y-1">
 
@@ -1108,7 +1148,10 @@ export function SettingsModal({
               <section className="rounded-xl border border-[#26384C] bg-[#111B27] p-4 space-y-3" aria-label="Reportes FTF">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-semibold text-slate-100">Reportes y bitácora FTF</h4>
-                  <span className="shrink-0 whitespace-nowrap rounded-full border border-cyan-800 bg-cyan-950/50 px-2 py-1 text-[10px] text-cyan-200">Gmail · sin dominio propio</span>
+                  <div className="flex items-center gap-2">
+                    <HelpGuideLink slug="config-reportes-ftf" />
+                    <span className="shrink-0 whitespace-nowrap rounded-full border border-cyan-800 bg-cyan-950/50 px-2 py-1 text-[10px] text-cyan-200">Gmail · sin dominio propio</span>
+                  </div>
                 </div>
                 <p className="text-[11px] leading-relaxed text-slate-400">Reporte diario: lunes a viernes, 18:30. Reporte semanal: viernes, 18:30. Horario de CDMX; la ejecución puede demorarse.</p>
                 {externalReports ? (
@@ -1131,6 +1174,17 @@ export function SettingsModal({
           </div>
           </section>
           <section id="settings-dropbox" hidden={settingsSection !== "dropbox"} className="space-y-4">
+            <HelpGuideBanner
+              slug="config-dropbox"
+              prompt={
+                (dropboxTestStatus && !dropboxTestStatus.ok) || cloudFolderError
+                  ? "¿Te atoraste vinculando Dropbox?"
+                  : "¿Necesitas ayuda configurando Dropbox?"
+              }
+              description="Consulta el paso a paso de autorización OAuth 2.0 y selección de carpeta remota."
+              buttonLabel="Consulta la guía"
+              alert={Boolean((dropboxTestStatus && !dropboxTestStatus.ok) || cloudFolderError)}
+            />
             <p className="text-slate-400 leading-relaxed">Vincula tu cuenta y elige la carpeta que ANFETA consultará en Dropbox web.</p>
             {/* Dropbox Cloud API (Predeterminado) */}
 
@@ -1146,11 +1200,12 @@ export function SettingsModal({
 
                 </span>
 
-                <span className="text-[10px] text-emerald-400 bg-emerald-950/60 border border-emerald-700/60 px-2 py-0.5 rounded font-mono">
-
-                  Consulta en la nube
-
-                </span>
+                <div className="flex items-center gap-2">
+                  <HelpGuideLink slug="config-dropbox" />
+                  <span className="text-[10px] text-emerald-400 bg-emerald-950/60 border border-emerald-700/60 px-2 py-0.5 rounded font-mono">
+                    Consulta en la nube
+                  </span>
+                </div>
 
               </div>
 
@@ -1596,6 +1651,12 @@ export function SettingsModal({
           {/* Audio WASAPI & Notifications */}
 
           <div id="settings-audio" hidden={settingsSection !== "audio"} className="space-y-3">
+            <HelpGuideBanner
+              slug="config-audio"
+              prompt="¿No escuchas sonidos o notificaciones?"
+              description="Revisa el volumen de prueba y la salida de audio en Windows paso a paso."
+              buttonLabel="Consulta la guía"
+            />
 
             <div className="flex items-center justify-between">
 
@@ -1607,11 +1668,12 @@ export function SettingsModal({
 
               </span>
 
-              <button onClick={openWindowsSoundSettings} className="text-[10px] text-[#38BDF8] hover:underline">
-
-                Panel Windows
-
-              </button>
+              <div className="flex items-center gap-2">
+                <HelpGuideLink slug="config-audio" />
+                <button onClick={openWindowsSoundSettings} className="text-[10px] text-[#38BDF8] hover:underline">
+                  Panel Windows
+                </button>
+              </div>
 
             </div>
 

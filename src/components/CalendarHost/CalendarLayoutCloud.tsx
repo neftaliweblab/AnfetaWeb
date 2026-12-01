@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadAccountPreferences, saveAccountPreferences } from '@/lib/accountPreferences';
 import { TopBarUtilities } from '../TopBarUtilities';
+import { HelpGuideLink } from '@/components/HelpGuideLink';
 
 export interface CalendarLayoutCloudProps {
   autoRestore?:boolean;
@@ -145,6 +146,7 @@ export function CalendarLayoutCloud({
         >
           Recuperar vista
         </button>
+        <HelpGuideLink slug="columnas-nube" compact />
         {message && (
           <span role="status" className="text-cyan-300/90 text-[10px]">
             {busy ? 'Sincronizando…' : message}

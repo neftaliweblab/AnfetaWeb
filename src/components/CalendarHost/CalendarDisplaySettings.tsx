@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from 'react';
 import {Monitor,Maximize2,Minimize2,X} from 'lucide-react';
+import {HelpGuideBanner} from '@/components/HelpGuideLink';
 import {CALENDAR_GRID_INTERVALS,CALENDAR_DISPLAY_PRESETS,CALENDAR_HEIGHT_MIN,CALENDAR_HEIGHT_MAX,CALENDAR_WIDTH_MIN,CALENDAR_WIDTH_MAX} from '@/lib/calendarDisplayOptions';
 
 type MonitorProfile={id:string;name:string;value:Record<string,any>};
@@ -57,6 +58,7 @@ export function CalendarDisplaySettings({currentUser,value,onChange,expanded,onT
     <button type="button" aria-pressed={expanded} onClick={onToggleExpanded} className="rounded border border-cyan-800 p-1 text-cyan-200" title={expanded?'Salir de vista ampliada (Escape)':'Ampliar calendario y ocultar barras externas'} aria-label={expanded?'Salir de vista ampliada':'Ampliar calendario'}>{expanded?<Minimize2 size={15}/>:<Maximize2 size={15}/>}</button>
     <dialog ref={dialog} onClose={()=>trigger.current?.focus()} className="m-auto max-h-[90dvh] w-[min(42rem,calc(100vw-2rem))] overflow-auto rounded-2xl border border-cyan-800 bg-[#0c1622] p-5 text-slate-200 shadow-2xl backdrop:bg-black/70" aria-label="Pantallas y tamaño del calendario">
       <header className="mb-4 flex items-center justify-between gap-3"><h2 className="flex items-center gap-2 text-base font-semibold text-cyan-200"><Monitor size={20}/>Pantallas y tamaño del calendario</h2><button type="button" aria-label="Cerrar ajustes de pantalla" onClick={()=>dialog.current?.close()} className="rounded p-2 hover:bg-slate-800"><X size={18}/></button></header>
+      <HelpGuideBanner slug="pantallas-calendario" prompt="¿Necesitas ayuda ajustando pantallas o Multi-Monitor?" description="Consulta cómo guardar perfiles por monitor, líneas y zoom." className="mb-3" />
       <p className="mb-4 text-xs leading-relaxed text-slate-400">Ajusta cada ventana a su monitor. Las actividades siguen sincronizadas; la altura, las columnas y las líneas de esta ventana son independientes. Estos controles no cambian los horarios de Notion.</p>
       <section className="space-y-3 rounded-xl border border-slate-700 p-3">
         <div className="flex items-center justify-between">

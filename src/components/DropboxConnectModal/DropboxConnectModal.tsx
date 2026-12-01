@@ -16,6 +16,7 @@ import {
   ClipboardPaste,
 } from "lucide-react";
 import { createDropboxPkceAuthorization, DropboxOAuthAccountInfo } from "@/lib/dropboxConfig";
+import { HelpGuideBanner, HelpGuideLink } from "@/components/HelpGuideLink";
 
 interface DropboxConnectModalProps {
   isOpen: boolean;
@@ -306,16 +307,30 @@ export function DropboxConnectModal({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1 rounded text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#1E2836] transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <HelpGuideLink slug="config-dropbox" />
+            <button
+              onClick={onClose}
+              className="p-1 rounded text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#1E2836] transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Contenido con scroll */}
         <div className="p-5 space-y-4 overflow-y-auto flex-1 text-xs text-[#CBD5E1]">
+          <HelpGuideBanner
+            slug="config-dropbox"
+            prompt={
+              errorMessage || (testResult && !testResult.ok)
+                ? "¿Te atoraste al vincular Dropbox?"
+                : "¿Necesitas ayuda vinculando Dropbox?"
+            }
+            description="Consulta el paso a paso del código OAuth 2.0 y renovación automática."
+            buttonLabel="Consulta la guía"
+            alert={Boolean(errorMessage || (testResult && !testResult.ok))}
+          />
           {/* Mensajes globales de éxito o error */}
           {successMessage && (
             <div className="p-3 rounded-lg bg-emerald-950/40 border border-emerald-500/40 text-emerald-300 flex items-start gap-2">

@@ -13,6 +13,7 @@ import {blobToBase64} from '@/lib/blobBase64';
 import {ACTIVITY_TAGS, activePersonTag, passiveReviewerTag, type ActivityPerson, type ActivityPriority} from '@/services/activityTags';
 import {anfetaSync} from '@/lib/anfetaBroadcastSync';
 import {showCreationResult} from '@/components/CreationFeedback';
+import {HelpGuideLink} from '@/components/HelpGuideLink';
 
 function getMexicoToday(): string {
   try {
@@ -413,8 +414,13 @@ export function ScreenRecorder({onReady,onOpenDetailed,disabled=false}:{onOpenDe
 
   const preferred=client&&typeof MediaRecorder!=='undefined'?recordingMime(MediaRecorder,microphone):'';
   const overlay=phase!=='idle'&&panelOpen?<div id="anfeta-recording-controls" className="fixed bottom-28 right-5 z-[400] w-[min(460px,calc(100vw-32px))] max-h-[calc(100dvh-128px)] overflow-auto rounded-xl border border-cyan-800 bg-slate-950 p-4 text-xs text-slate-100 shadow-2xl" role="region" aria-label="Grabación de pantalla">
-    <button type="button" aria-label="Ocultar controles; la grabación continúa" title="Ocultar controles" onClick={()=>setPanelOpen(false)} className="float-right ml-2 p-1 text-slate-300"><X size={16}/></button>
-    <h2 className="font-bold text-cyan-200">{phase==='configure'?'Preparar grabación':phase==='preview'?'Vista previa de la grabación':phase==='starting'?'Selecciona qué compartir':'● Grabando pantalla'+(microphone?' y micrófono':'')}</h2>
+    <div className="flex items-center justify-between gap-2">
+      <h2 className="font-bold text-cyan-200">{phase==='configure'?'Preparar grabación':phase==='preview'?'Vista previa de la grabación':phase==='starting'?'Selecciona qué compartir':'● Grabando pantalla'+(microphone?' y micrófono':'')}</h2>
+      <div className="flex items-center gap-1.5 shrink-0">
+        <HelpGuideLink slug="grabacion-pantalla" label="¿Ayuda? Guía" alert={/no se|error|supera|permiso/i.test(notice)} />
+        <button type="button" aria-label="Ocultar controles; la grabación continúa" title="Ocultar controles" onClick={()=>setPanelOpen(false)} className="p-1 text-slate-300"><X size={16}/></button>
+      </div>
+    </div>
     {phase==='configure'&&<div className="my-3 space-y-3"><p>El navegador te permitirá elegir pantalla, ventana o pestaña según su compatibilidad. Máximo 10 minutos / 128 MB.</p><label className="flex gap-2"><input type="checkbox" checked={microphone} onChange={e=>setMicrophone(e.target.checked)}/>Incluir micrófono</label><p className="text-xs text-slate-400">Grabación WebM/MP4 con audio. Se conservará el archivo descargable y vista previa compatible en Notion/ANFETA.</p><button type="button" disabled={disabled} onClick={()=>void start(targetRef.current)} className="rounded bg-cyan-800 p-2">Elegir pantalla e iniciar</button><button type="button" onClick={()=>setPhase('idle')} className="ml-3">Cancelar</button></div>}
     {target&&<p className="mt-2 break-words text-cyan-100 font-medium">{phase==='preview'?'Destino vinculado: ':'Grabando para: '}{target.title}</p>}
     {phase==='recording'&&<><p role="status" className="my-2">{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')} · {(bytes/1048576).toFixed(1)} MB · Máximo 10 minutos / 128 MB</p>{(seconds>=540||bytes>=RECORDING_MAX_BYTES*.9)&&<p role="status" className="my-2 text-amber-200">Cerca del límite. La grabación se detendrá automáticamente; podrás revisarla.</p>}<button onClick={()=>session.current?.stop()} className="rounded bg-rose-700 px-3 py-2">Detener y revisar</button></>}
@@ -618,18 +624,23 @@ export function ScreenRecorder({onReady,onOpenDetailed,disabled=false}:{onOpenDe
       aria-label="Asignación rápida desde portapapeles"
       onPaste={handleClipboardPaste}
     >
-      <button
-        type="button"
-        aria-label="Cerrar asignación rápida"
-        title="Cerrar"
-        onClick={() => setClipboardOpen(false)}
-        className="float-right ml-2 p-1 text-slate-400 hover:text-white cursor-pointer"
-      >
-        <X size={16} />
-      </button>
-      <div className="flex items-center gap-2 mb-2">
-        <ClipboardPaste className="w-4 h-4 text-amber-400" />
-        <h2 className="font-bold text-amber-300">Asignación rápida · Notion (9am hoy)</h2>
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <div className="flex items-center gap-2">
+          <ClipboardPaste className="w-4 h-4 text-amber-400" />
+          <h2 className="font-bold text-amber-300">Asignación rápida · Notion (9am hoy)</h2>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <HelpGuideLink slug="grabacion-pantalla" />
+          <button
+            type="button"
+            aria-label="Cerrar asignación rápida"
+            title="Cerrar"
+            onClick={() => setClipboardOpen(false)}
+            className="p-1 text-slate-400 hover:text-white cursor-pointer"
+          >
+            <X size={16} />
+          </button>
+        </div>
       </div>
       <p className="text-[11px] text-slate-400 mb-2">
         Pega texto o captura con <kbd className="rounded bg-slate-800 px-1 py-0.5 text-slate-200">Ctrl+V</kbd> o escribe la tarea.

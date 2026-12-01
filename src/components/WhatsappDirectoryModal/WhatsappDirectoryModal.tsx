@@ -42,6 +42,7 @@ import {
 } from "@/services/identityNormalizer";
 import { playCopyChime } from "@/services/windowsIntegration";
 import { WhatsAppIcon } from "./WhatsAppIcon";
+import { HelpGuideBanner } from "@/components/HelpGuideLink";
 
 export { WhatsAppIcon };
 
@@ -731,6 +732,15 @@ export function WhatsappDirectoryModal({
               <X className="w-5 h-5" />
             </button>
           </div>
+        </div>
+
+        <div className="px-5 pt-3 shrink-0">
+          <HelpGuideBanner
+            slug="config-whatsapp"
+            prompt="¿Necesitas ayuda sincronizando tus grupos de WhatsApp?"
+            description="Sigue la guía paso a paso (con extensión o con script en WhatsApp Web)."
+            extraSlugs={[{ slug: "extension-navegador", label: "Extensión" }]}
+          />
         </div>
 
         {/* Full Step-by-Step Guide Modal Dialog */}

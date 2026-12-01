@@ -10,11 +10,14 @@ import {
   Settings,
   X,
   LogOut,
+  HelpCircle,
 } from "lucide-react";
 import { ActiveHostView } from "@/types/anfeta";
 import { SearchPredictiveFlyout } from "./ResultsViewHost/SearchPredictiveFlyout";
 import { buildPredictiveData } from "@/lib/searchPredictiveService";
 import { TopBarUtilities } from "./TopBarUtilities";
+import { HelpCenterModal } from "./HelpCenterModal";
+import { HelpGuideLink } from "./HelpGuideLink";
 
 interface TopBarProps {
   activeView: ActiveHostView;
@@ -48,6 +51,7 @@ export function TopBar({
   searchIndex = [],
 }: TopBarProps) {
   const [isPredictiveOpen, setIsPredictiveOpen] = useState(false);
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
   const predictiveData = useMemo(() => {
@@ -184,10 +188,11 @@ export function TopBar({
           )}
         </div>
         ) : (
-          <div className="flex-1 min-w-0 flex items-center px-2 overflow-hidden">
+          <div className="flex-1 min-w-0 flex items-center gap-1.5 px-2 overflow-hidden">
             <span className="text-xs text-slate-400 font-mono hidden xl:inline truncate">
               <span className="text-cyan-400 font-semibold">Alt+C</span> / <span className="text-cyan-400 font-semibold">Alt+Q</span> alterna Buscador ↔ Calendario · <span className="text-cyan-400 font-semibold">Alt+1..5</span> cambia módulo
             </span>
+            <HelpGuideLink slug="atajos-teclado" compact className="hidden xl:inline-flex" />
           </div>
         )}
 
@@ -267,14 +272,27 @@ export function TopBar({
           </button>
         </nav>
 
-        {/* Acciones de Ajustes y Salir */}
-        <div className="flex items-center gap-1 shrink-0">
+        {/* Acciones de Ayuda, Ajustes y Salir */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsHelpOpen(true)}
+            title="¿Necesitas ayuda en algo? Consulta las 19 guías de ANFETA"
+            aria-label="¿Necesitas ayuda en algo? Abrir Centro de Guías de ANFETA"
+            className="anfeta-help-glow flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-cyan-400/75 bg-gradient-to-r from-cyan-500/20 via-sky-500/20 to-cyan-500/15 hover:from-cyan-500/30 hover:to-sky-500/30 text-cyan-100 text-xs font-bold transition-all cursor-pointer shrink-0"
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+            <span>Ayuda</span>
+          </button>
+
           <button
             onClick={onOpenSettings}
-            title="Configuración general"
-            className="p-1.5 sm:p-2 text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#131A22] rounded transition-colors"
+            title="Configuración general (Usuario, Extensión, Notion, Dropbox y Audio)"
+            aria-label="Configuración general"
+            className="flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-600/80 bg-[#141D28] hover:bg-[#1A2636] hover:border-cyan-400/70 text-slate-200 hover:text-cyan-200 text-xs font-semibold transition-all cursor-pointer shrink-0 shadow-sm"
           >
-            <Settings className="w-4 h-4" />
+            <Settings className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+            <span className="hidden lg:inline">Config</span>
           </button>
 
           {onLogout && (
@@ -300,6 +318,7 @@ export function TopBar({
           />
         </div>
       )}
+      <HelpCenterModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
     </div>
   );
 }

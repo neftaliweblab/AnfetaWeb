@@ -4,6 +4,7 @@ import React from "react";
 import {CALENDAR_WIDTH_MIN,CALENDAR_WIDTH_MAX} from '@/lib/calendarDisplayOptions';
 import { Users, Check, X } from "lucide-react";
 import { getPersonColor } from "@/services/identityNormalizer";
+import { HelpGuideBanner } from "@/components/HelpGuideLink";
 
 interface CalendarPeoplePickerModalProps {
   allPeople: string[];
@@ -43,6 +44,14 @@ export function CalendarPeoplePickerModal({
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+
+        <div className="px-3 pt-3">
+          <HelpGuideBanner
+            slug="columnas-nube"
+            prompt="¿Necesitas ayuda ordenando columnas o guardando tu vista?"
+            description="Aprende a personalizar colaboradores y sincronizar en tu cuenta."
+          />
         </div>
 
         <div className="px-4 py-3 border-b border-[#26323E] text-xs text-slate-300">

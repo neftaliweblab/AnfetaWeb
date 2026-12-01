@@ -1,6 +1,7 @@
 "use client";
 import {ACTIVITY_TAGS} from "@/services/activityTags";
 import { TemplateModalGuide } from "@/components/TemplateModalGuide";
+import { HelpGuideBanner } from "@/components/HelpGuideLink";
 import { showCreationResult } from "@/components/CreationFeedback";
 import {TemplateAccessCheck} from '../TemplateAccessCheck';
 import { mexicoDate } from "@/services/calendarPresentation";
@@ -351,6 +352,14 @@ export function CalendarTemplatesModal({
         </div>
 
         <TemplateModalGuide configuring={isConfigStep} />
+        <div className="px-4 pt-2.5 bg-[#0C1118] shrink-0">
+          <HelpGuideBanner
+            slug="plantillas-notion"
+            prompt={creationError ? "¿Error al crear desde plantilla?" : "¿Necesitas ayuda usando las plantillas?"}
+            description="Consulta cómo crear copias independientes en Notion y resolver permisos."
+            alert={Boolean(creationError)}
+          />
+        </div>
 
         {/* CONTENIDO: PASO 1 (Explorador y selector) */}
         {!isConfigStep && (

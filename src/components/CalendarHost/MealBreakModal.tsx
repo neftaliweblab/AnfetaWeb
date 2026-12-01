@@ -6,6 +6,7 @@ import {
   formatHour12,
   saveMealBreakConfig,
 } from "@/services/mealBreakService";
+import { HelpGuideBanner } from "@/components/HelpGuideLink";
 
 interface MealBreakModalProps {
   currentUser: string;
@@ -98,6 +99,12 @@ export function MealBreakModal({
             <X className="w-4 h-4" />
           </button>
         </header>
+
+        <HelpGuideBanner
+          slug="horario-comida"
+          prompt="¿Necesitas ayuda configurando tu horario de comida?"
+          description="Consulta cómo activar o ajustar tu franja reservada."
+        />
 
         {/* Interruptor de Activación */}
         <div className="flex items-center justify-between bg-[#121A26] border border-amber-500/30 rounded-xl p-3">

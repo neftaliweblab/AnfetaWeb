@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Lock, Shield, User, KeyRound, AlertCircle, ArrowRight } from "lucide-react";
 import { PERSON_ALIASES, PERSON_METADATA } from "@/services/identityNormalizer";
+import { HelpGuideBanner } from "@/components/HelpGuideLink";
 
 interface LoginModalProps {
   sharedMode?:boolean;
@@ -158,8 +159,17 @@ export function LoginModal({ onSuccess,sharedMode=true }: LoginModalProps) {
           </button>
         </form>
 
+        {/* Ayuda contextual */}
+        <HelpGuideBanner
+          slug="acceso-persona"
+          prompt={error ? "¿Problemas para entrar?" : "¿Necesitas ayuda para ingresar?"}
+          description="Consulta la guía de acceso y selección de perfil."
+          buttonLabel="Consulta la guía"
+          alert={Boolean(error)}
+        />
+
         {/* Footer */}
-        <div className="flex items-center justify-between text-[10px] text-slate-500 border-t border-[#1C2633] pt-3">
+        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 border-t border-[#1C2633] pt-3">
           <span className="flex items-center gap-1">
             <Shield className="w-3 h-3 text-emerald-400" /> Sesión encriptada
           </span>

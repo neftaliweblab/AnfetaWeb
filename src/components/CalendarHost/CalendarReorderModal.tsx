@@ -24,6 +24,7 @@ import {
 import { showCreationResult } from "@/components/CreationFeedback";
 import { playCheckChime, sendWindowsNotification } from "@/services/windowsIntegration";
 import { anfetaSync } from "@/lib/anfetaBroadcastSync";
+import { HelpGuideBanner } from "@/components/HelpGuideLink";
 
 interface CalendarReorderModalProps {
   activities: NotionCalendarActivity[];
@@ -195,6 +196,15 @@ export function CalendarReorderModal({
           >
             <X size={18} />
           </button>
+        </div>
+
+        <div className="px-4 pt-3 bg-slate-900/40 shrink-0">
+          <HelpGuideBanner
+            slug="organizar-jornada"
+            prompt={saveError ? "¿Error al reordenar la jornada?" : "¿Necesitas ayuda ordenando actividades?"}
+            description="Consulta cómo funciona el desempalme automático y las reglas de prioridad."
+            alert={Boolean(saveError)}
+          />
         </div>
 
         {/* Selector de Colaborador y Controles */}
