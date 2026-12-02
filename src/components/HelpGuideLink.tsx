@@ -83,21 +83,27 @@ export function HelpGuideBanner({
       : "¿Necesitas ayuda en algo?");
   const subtext = description ?? `Consulta la guía paso a paso: ${guide.title}`;
 
+  const hasExtras = Boolean(extraSlugs && extraSlugs.length > 0);
+
   return (
     <div
-      className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5 transition-all ${
+      className={`rounded-xl border px-3.5 py-2.5 flex transition-all ${
+        hasExtras
+          ? "flex-col gap-2.5"
+          : "flex-wrap items-center justify-between gap-2.5"
+      } ${
         alert
           ? "border-amber-400/80 bg-gradient-to-r from-amber-950/55 via-orange-950/35 to-slate-900/90 text-amber-100 anfeta-help-glow-alert"
           : "border-cyan-400/65 bg-gradient-to-r from-cyan-950/55 via-sky-950/35 to-slate-900/90 text-cyan-100 anfeta-help-glow"
       } ${className}`}
     >
-      <div className="flex items-start gap-2 min-w-0 flex-1">
+      <div className={`flex items-start gap-2 ${hasExtras ? "w-full" : "min-w-[210px] flex-1"}`}>
         <Sparkles
           className={`w-4 h-4 shrink-0 mt-0.5 ${
             alert ? "text-amber-300" : "text-cyan-300"
           }`}
         />
-        <div className="min-w-0 text-xs leading-snug">
+        <div className="min-w-0 text-xs leading-relaxed">
           <strong className={alert ? "text-amber-200" : "text-white"}>
             {heading}
           </strong>{" "}

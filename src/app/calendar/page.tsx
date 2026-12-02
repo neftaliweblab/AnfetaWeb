@@ -47,6 +47,7 @@ export default function StandaloneCalendarPage() {
       window.location.href = '/?view=' + encodeURIComponent(action.targetView);
     };
     const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.dataset?.anfetaHotkeyCapture === 'true') return;
       const action = resolveGlobalViewShortcut(e, 'calendar');
       if (!action) return;
       e.preventDefault();

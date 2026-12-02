@@ -404,6 +404,7 @@ export default function AnfetaApp() {
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.dataset?.anfetaHotkeyCapture === "true") return;
       const action = resolveGlobalViewShortcut(e, activeViewRef.current);
       if (!action) return;
       e.preventDefault();

@@ -103,6 +103,7 @@ namespace AnfetaHotkeyCompanion
         public IntPtr Hwnd;
         public string Title;
         public string ClassName;
+        public string ProcessName;
         public int Score;
         public bool IsDedicated;
     }
@@ -117,7 +118,7 @@ namespace AnfetaHotkeyCompanion
 
     public class CompanionForm : Form
     {
-        public const string Version = "1.0.0";
+        public const string Version = "1.0.1";
         public const int Port = 4822;
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "ANFETA_Hotkey_Companion";
@@ -570,6 +571,36 @@ namespace AnfetaHotkeyCompanion
             HandleModuleSwitch(action);
         }
 
+        private static readonly HashSet<string> AllowedBrowserProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "msedge",
+            "chrome",
+            "brave",
+            "firefox",
+            "opera",
+            "vivaldi",
+            "arc",
+            "chromium"
+        };
+
+        private static string GetProcessNameSafe(IntPtr hWnd)
+        {
+            try
+            {
+                uint pid;
+                NativeMethods.GetWindowThreadProcessId(hWnd, out pid);
+                if (pid == 0) return "";
+                using (Process p = Process.GetProcessById((int)pid))
+                {
+                    return p.ProcessName ?? "";
+                }
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
         private WindowCandidate FindAnfetaWindow()
         {
             List<WindowCandidate> candidates = new List<WindowCandidate>();
@@ -591,8 +622,19 @@ namespace AnfetaHotkeyCompanion
                 string title = sb.ToString().Trim();
                 if (title.Length == 0) return true;
 
-                if (title.IndexOf("ANFETA", StringComparison.OrdinalIgnoreCase) < 0) return true;
+                // Solo ventanas cuyo título pertenezca realmente a ANFETA Web (nunca chats ni editores)
+                bool titleStartsWithAnfeta =
+                    title.StartsWith("ANFETA", StringComparison.OrdinalIgnoreCase) ||
+                    title.IndexOf("anfeta-web.", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!titleStartsWithAnfeta) return true;
                 if (title.IndexOf("Hotkey Companion", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+
+                // Verificar estrictamente que el proceso sea un navegador web (excluye Antigravity, VS Code, Electron, Notion, etc.)
+                string processName = GetProcessNameSafe(hWnd);
+                if (string.IsNullOrEmpty(processName) || !AllowedBrowserProcesses.Contains(processName))
+                {
+                    return true;
+                }
 
                 StringBuilder cls = new StringBuilder(128);
                 NativeMethods.GetClassName(hWnd, cls, cls.Capacity);
@@ -605,17 +647,9 @@ namespace AnfetaHotkeyCompanion
                     title.EndsWith(" - Microsoft Edge", StringComparison.OrdinalIgnoreCase) ||
                     title.EndsWith(" - Mozilla Firefox", StringComparison.OrdinalIgnoreCase) ||
                     title.EndsWith(" - Opera", StringComparison.OrdinalIgnoreCase) ||
-                    title.IndexOf(" - Perfil ", StringComparison.OrdinalIgnoreCase) >= 0;
-
-                // Ignorar editores o carpetas que contengan ANFETA en su título
-                if (title.IndexOf("Visual Studio", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    title.IndexOf("Code", StringComparison.OrdinalIgnoreCase) >= 0 && !isChromiumClass ||
-                    className == "CabinetWClass" ||
-                    className == "ConsoleWindowClass" ||
-                    className == "CASCADIA_HOSTING_WINDOW_CLASS")
-                {
-                    return true;
-                }
+                    title.EndsWith(" - Vivaldi", StringComparison.OrdinalIgnoreCase) ||
+                    title.IndexOf(" - Perfil ", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    title.IndexOf(" - Profile ", StringComparison.OrdinalIgnoreCase) >= 0;
 
                 bool isDedicated = isChromiumClass && !isStandardBrowser;
                 int score = isDedicated ? 100 : (isChromiumClass ? 65 : 40);
@@ -626,6 +660,7 @@ namespace AnfetaHotkeyCompanion
                     Hwnd = hWnd,
                     Title = title,
                     ClassName = className,
+                    ProcessName = processName,
                     Score = score,
                     IsDedicated = isDedicated
                 });
@@ -1124,6 +1159,14 @@ namespace AnfetaHotkeyCompanion
                     {
                         BeginInvoke((MethodInvoker)delegate { HandleModuleSwitch(mode); });
                     }
+                    else if (action == "pause")
+                    {
+                        Invoke((MethodInvoker)delegate { UnregisterAllHotkeys(); });
+                    }
+                    else if (action == "resume")
+                    {
+                        Invoke((MethodInvoker)delegate { RegisterAllHotkeys(); });
+                    }
                     else if (action == "shutdown")
                     {
                         WriteHttpJson(stream, 200, origin, new Dictionary<string, object> { { "ok", true } });
@@ -1155,7 +1198,7 @@ namespace AnfetaHotkeyCompanion
         {
             int clientsCount;
             lock (_sseLock) { clientsCount = _sseClients.Count; }
-            bool windowFound = FindAnfetaWindow() != null;
+            WindowCandidate matched = FindAnfetaWindow();
 
             lock (_stateLock)
             {
@@ -1171,7 +1214,9 @@ namespace AnfetaHotkeyCompanion
                     { "registered", new Dictionary<string, bool>(_registered) },
                     { "errors", new Dictionary<string, string>(_errors) },
                     { "sseClients", clientsCount },
-                    { "anfetaWindowFound", windowFound }
+                    { "anfetaWindowFound", matched != null },
+                    { "matchedWindowTitle", matched != null ? matched.Title : "" },
+                    { "matchedProcessName", matched != null ? matched.ProcessName : "" }
                 };
             }
         }

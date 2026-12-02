@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 
 import {
 
@@ -172,6 +172,7 @@ export function SettingsModal({
   const [isSyncingDropbox, setIsSyncingDropbox] = useState(false);
 
   const [showDropboxOAuthModal, setShowDropboxOAuthModal] = useState(false);
+  const companionSaveRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
 
@@ -604,6 +605,20 @@ export function SettingsModal({
     };
 
     try {
+      if (companionSaveRef.current) {
+        await companionSaveRef.current();
+      }
+    } catch (err) {
+      setSaveError(
+        err instanceof Error
+          ? err.message
+          : "No se pudieron guardar los atajos en el complemento de Windows."
+      );
+      setSaving(false);
+      return;
+    }
+
+    try {
       const response = await fetch("/api/data", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
@@ -612,8 +627,12 @@ export function SettingsModal({
       });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.error || "El servidor no confirmó el guardado.");
-    } catch {
-      setSaveError("No se pudo guardar la configuración. Revisa la conexión e inténtalo de nuevo; tus campos siguen aquí.");
+    } catch (err) {
+      setSaveError(
+        err instanceof Error && err.message
+          ? `No se pudo guardar la configuración: ${err.message}`
+          : "No se pudo guardar la configuración. Revisa la conexión e inténtalo de nuevo; tus campos siguen aquí."
+      );
       setSaving(false);
       return;
     }
@@ -767,7 +786,7 @@ export function SettingsModal({
               </span>
 
               <span className="flex items-center gap-2">
-                <HelpGuideLink slug="acceso-persona" />
+                <HelpGuideLink slug="acceso-persona" glow={false} />
                 <span className="text-[10px] font-mono text-[#38BDF8] bg-[#111822] px-2 py-0.5 rounded border border-[#223848]">
                   Tag: {userTag}
                 </span>
@@ -806,7 +825,7 @@ export function SettingsModal({
                 Posición de ventanas y vistas previas
               </label>
               <div className="flex items-center gap-2">
-                <HelpGuideLink slug="posicion-modales" />
+                <HelpGuideLink slug="posicion-modales" glow={false} />
                 <span className="text-[10px] text-slate-400 font-mono">Pantallas y monitores</span>
               </div>
             </div>
@@ -897,7 +916,11 @@ export function SettingsModal({
           </div>
 
           {/* Complemento nativo Windows (Atajos Globales sin extensión) */}
-          <CompanionHotkeysSection />
+          <CompanionHotkeysSection
+            onRegisterSave={(fn) => {
+              companionSaveRef.current = fn;
+            }}
+          />
 
           {/* Alternativa: Extensión del navegador */}
 
@@ -952,7 +975,7 @@ export function SettingsModal({
                 <Database className="w-3.5 h-3.5 text-[#A855F7]" />
                 Conexión con Notion
               </span>
-              <HelpGuideLink slug="config-notion" />
+              <HelpGuideLink slug="config-notion" glow={false} />
             </div>
 
             <div className="space-y-1">
@@ -1153,7 +1176,7 @@ export function SettingsModal({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-semibold text-slate-100">Reportes y bitácora FTF</h4>
                   <div className="flex items-center gap-2">
-                    <HelpGuideLink slug="config-reportes-ftf" />
+                    <HelpGuideLink slug="config-reportes-ftf" glow={false} />
                     <span className="shrink-0 whitespace-nowrap rounded-full border border-cyan-800 bg-cyan-950/50 px-2 py-1 text-[10px] text-cyan-200">Gmail · sin dominio propio</span>
                   </div>
                 </div>
@@ -1205,7 +1228,7 @@ export function SettingsModal({
                 </span>
 
                 <div className="flex items-center gap-2">
-                  <HelpGuideLink slug="config-dropbox" />
+                  <HelpGuideLink slug="config-dropbox" glow={false} />
                   <span className="text-[10px] text-emerald-400 bg-emerald-950/60 border border-emerald-700/60 px-2 py-0.5 rounded font-mono">
                     Consulta en la nube
                   </span>
@@ -1673,7 +1696,7 @@ export function SettingsModal({
               </span>
 
               <div className="flex items-center gap-2">
-                <HelpGuideLink slug="config-audio" />
+                <HelpGuideLink slug="config-audio" glow={false} />
                 <button onClick={openWindowsSoundSettings} className="text-[10px] text-[#38BDF8] hover:underline">
                   Panel Windows
                 </button>

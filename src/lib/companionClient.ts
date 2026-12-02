@@ -20,6 +20,8 @@ export interface CompanionHealth {
   errors: Partial<Record<CompanionHotkeyAction, string>>;
   sseClients?: number;
   anfetaWindowFound?: boolean;
+  matchedWindowTitle?: string;
+  matchedProcessName?: string;
 }
 
 export interface CompanionConfigPatch {
@@ -29,8 +31,8 @@ export interface CompanionConfigPatch {
 }
 
 export const COMPANION_BASE_URL = "http://127.0.0.1:4822";
-export const COMPANION_DOWNLOAD_URL = "/downloads/anfeta-companion.zip?v=1.0.0";
-export const COMPANION_VERSION = "1.0.0";
+export const COMPANION_DOWNLOAD_URL = "/downloads/anfeta-companion.zip?v=1.0.1";
+export const COMPANION_VERSION = "1.0.1";
 
 export const DEFAULT_COMPANION_HOTKEYS: Record<CompanionHotkeyAction, string> = {
   toggle: "Ctrl+Shift+8",
@@ -78,7 +80,7 @@ export async function saveCompanionConfig(
 }
 
 export async function triggerCompanionAction(
-  action: "toggle" | "module",
+  action: "toggle" | "module" | "pause" | "resume",
   mode?: string
 ): Promise<boolean> {
   try {
