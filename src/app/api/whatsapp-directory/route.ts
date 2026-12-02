@@ -139,11 +139,44 @@ function writeStoredGroups(groups: WhatsappGroupItem[], user?: string, lastSynce
   }
 }
 
+function removeGroupsFromStoredFiles(removeIds: Set<string>, user?: string, removeAllOwners = false): void {
+  if (removeIds.size === 0) return;
+  try {
+    if (!fs.existsSync(DATA_DIR)) return;
+    const filesToUpdate = removeAllOwners
+      ? fs.readdirSync(DATA_DIR).filter((f) => f.startsWith("whatsapp_groups_") && f.endsWith(".json")).map((f) => path.join(DATA_DIR, f))
+      : Array.from(new Set([getUserDirectoryFile(user), DIRECTORY_FILE]));
+
+    for (const filePath of filesToUpdate) {
+      if (!fs.existsSync(filePath)) continue;
+      try {
+        const parsed = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+        const list: WhatsappGroupItem[] = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed?.groups)
+          ? parsed.groups
+          : [];
+        const filtered = list.filter((g) => !removeIds.has(g.id));
+        if (filtered.length === list.length) continue;
+        const payload = Array.isArray(parsed)
+          ? filtered
+          : { ...parsed, groups: filtered, total: filtered.length };
+        const tempFile = `${filePath}.${Date.now()}.tmp`;
+        fs.writeFileSync(tempFile, JSON.stringify(payload, null, 2), "utf-8");
+        fs.renameSync(tempFile, filePath);
+      } catch {}
+    }
+  } catch (err) {
+    console.error("[whatsapp-directory] Error removing groups from files:", err);
+  }
+}
+
 async function backupToSupabase(
   groups: WhatsappGroupItem[],
   lastSynced: string,
   ownerName: string,
-  removeGroupId?: string
+  removeGroupIds?: string[],
+  removeAllOwners = false
 ): Promise<{ ok: boolean; warning?: string }> {
   if (!supabaseConfigured()) return { ok: true };
   try {
@@ -156,15 +189,19 @@ async function backupToSupabase(
       );
     } catch {}
 
-    if (removeGroupId) {
-      const { error: delErr } = await admin
-        .from("whatsapp_groups")
-        .delete()
-        .eq("owner", ownerName)
-        .eq("group_id", removeGroupId);
-      if (delErr) {
-        console.warn("[whatsapp-directory] Supabase delete warning:", delErr.message);
-        return { ok: false, warning: `No se pudo eliminar en Supabase: ${delErr.message}` };
+    if (Array.isArray(removeGroupIds) && removeGroupIds.length > 0) {
+      // Chunk deletes to stay well within PostgREST URL length limits
+      for (let i = 0; i < removeGroupIds.length; i += 100) {
+        const chunk = removeGroupIds.slice(i, i + 100);
+        let delQuery = admin.from("whatsapp_groups").delete().in("group_id", chunk);
+        if (!removeAllOwners) {
+          delQuery = delQuery.eq("owner", ownerName);
+        }
+        const { error: delErr } = await delQuery;
+        if (delErr) {
+          console.warn("[whatsapp-directory] Supabase delete warning:", delErr.message);
+          return { ok: false, warning: `No se pudieron eliminar grupos en Supabase: ${delErr.message}` };
+        }
       }
     }
 
@@ -306,26 +343,66 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const incoming: any[] = Array.isArray(body?.groups) ? body.groups : Array.isArray(body) ? body : [];
-    const removeGroupId = typeof body?.removeGroupId === "string" ? body.removeGroupId.trim() : undefined;
+    const singleRemoveId = typeof body?.removeGroupId === "string" ? body.removeGroupId.trim() : "";
+    const batchRemoveIds: string[] = Array.isArray(body?.removeGroupIds)
+      ? body.removeGroupIds.map((id: unknown) => String(id || "").trim()).filter(Boolean)
+      : [];
+    const removeGroupIds = Array.from(new Set([...(singleRemoveId ? [singleRemoveId] : []), ...batchRemoveIds]));
+    const isAdminActor = ["John", "Neftali"].includes(normalizePerson(actor));
+    const removeAllOwners = Boolean(body?.removeAllOwners) && isAdminActor;
+
     const userParam = body?.user || req.nextUrl.searchParams.get("user") || actor || "Neftali";
     const normUser = normalizePerson(userParam);
     if(!PERSON_ALIASES[normUser])return NextResponse.json({error:'Selecciona una persona del equipo.'},{status:400});
-    if(normUser!==normalizePerson(actor)&&!["John","Neftali"].includes(normalizePerson(actor)))return NextResponse.json({error:"No puedes modificar el directorio de otra persona."},{status:403});
+    if(normUser!==normalizePerson(actor)&&!isAdminActor)return NextResponse.json({error:"No puedes modificar el directorio de otra persona."},{status:403});
 
-    const current = readStoredGroups(normUser);
-    const baseGroups = removeGroupId
-      ? current.groups.filter((g) => g.id !== removeGroupId)
-      : current.groups;
-    const mergeResult = mergeWhatsappGroups(baseGroups, incoming, normUser);
     const now = new Date().toISOString();
 
+    // Pure deletion request (single or bulk): remove without re-upserting deleted groups
+    if (removeGroupIds.length > 0 && incoming.length === 0) {
+      const removeSet = new Set(removeGroupIds);
+      removeGroupsFromStoredFiles(removeSet, normUser, removeAllOwners);
+      const backup = await backupToSupabase([], now, normUser, removeGroupIds, removeAllOwners);
+
+      return NextResponse.json(
+        {
+          success: true,
+          removedCount: removeGroupIds.length,
+          lastSynced: now,
+          owner: normUser,
+          ...(backup.warning ? { warning: backup.warning } : {}),
+        },
+        {
+          headers: getCorsHeaders(),
+        }
+      );
+    }
+
+    const current = readStoredGroups(normUser);
+    const removeSet = new Set(removeGroupIds);
+    const baseGroups =
+      removeSet.size > 0
+        ? current.groups.filter((g) => !removeSet.has(g.id))
+        : current.groups;
+    const filteredIncoming =
+      removeSet.size > 0
+        ? incoming.filter((g) => !removeSet.has(String(g?.id || "")))
+        : incoming;
+
+    if (removeSet.size > 0) {
+      removeGroupsFromStoredFiles(removeSet, normUser, removeAllOwners);
+    }
+
+    const mergeResult = mergeWhatsappGroups(baseGroups, filteredIncoming, normUser);
+
     writeStoredGroups(mergeResult.groups, normUser, now);
-    const backup = await backupToSupabase(mergeResult.groups, now, normUser, removeGroupId);
+    const backup = await backupToSupabase(mergeResult.groups, now, normUser, removeGroupIds, removeAllOwners);
 
     return NextResponse.json(
       {
         success: true,
         count: mergeResult.groups.length,
+        removedCount: removeGroupIds.length,
         addedCount: mergeResult.addedCount,
         updatedCount: mergeResult.updatedCount,
         unchangedCount: mergeResult.unchangedCount,

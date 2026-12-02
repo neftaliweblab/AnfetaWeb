@@ -37,6 +37,8 @@ import {
   findPersonRapidosGroup,
   getRapidosGroupPins,
   setRapidosGroupPin,
+  buildWhatsappSearchQuery,
+  openWhatsappGroupFromAnfeta,
 } from "@/lib/whatsappDirectory";
 import {
   normalizePerson,
@@ -308,6 +310,10 @@ export function WhatsappDirectoryModal({
   const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [filterType, setFilterType] = useState<"all" | "with_link" | "without_link">("all");
   const [visibleLimit, setVisibleLimit] = useState<number>(80);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const lastSelectedIdxRef = useRef<number | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editLinkValue, setEditLinkValue] = useState("");
@@ -494,10 +500,33 @@ export function WhatsappDirectoryModal({
     return result;
   }, [groups, searchQuery, filterType]);
 
-  // Reset pagination window whenever search/filter/view changes
+  // Reset pagination window and confirm prompt whenever search/filter/view changes
   useEffect(() => {
     setVisibleLimit(80);
+    setBulkDeleteConfirm(false);
   }, [searchQuery, filterType, viewMode, selectedUser, isOpen]);
+
+  // Prune selected IDs that are no longer in groups
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const validIds = new Set(groups.map((g) => g.id));
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validIds.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [groups]);
+
+  // Clear selection when switching modal open state or user/view mode
+  useEffect(() => {
+    setSelectedIds(new Set());
+    setBulkDeleteConfirm(false);
+    lastSelectedIdxRef.current = null;
+  }, [isOpen, viewMode, selectedUser]);
 
   const visibleGroups = useMemo(
     () => filteredGroups.slice(0, visibleLimit),
@@ -514,18 +543,13 @@ export function WhatsappDirectoryModal({
   };
 
   const handleOpenGroup = (group: WhatsappGroupItem) => {
-    if (group.inviteUrl) {
-      window.open(group.inviteUrl, "_blank", "noopener,noreferrer");
-    } else {
-      try {
-        navigator.clipboard.writeText(group.name);
-        playCopyChime?.();
-        setStatusMessage(`Copiado: "${group.name}". Pega con Ctrl+V en WhatsApp Web para abrirlo.`);
-        setTimeout(() => setStatusMessage(null), 4000);
-      } catch {}
-      const searchUrl = `https://web.whatsapp.com/`;
-      window.open(searchUrl, "_blank", "noopener,noreferrer");
-    }
+    openWhatsappGroupFromAnfeta(group, {
+      onCopied: () => playCopyChime?.(),
+      onStatus: (msg) => {
+        setStatusMessage(msg);
+        setTimeout(() => setStatusMessage(null), 5000);
+      },
+    });
   };
 
   const applyPersistFeedback = (
@@ -623,11 +647,89 @@ export function WhatsappDirectoryModal({
     const targetUser = viewMode === "all" ? normalizedCurrent : selectedUser;
     const updated = groups.filter((g) => g.id !== groupId);
     setGroups(updated);
+    setSelectedIds((prev) => {
+      if (!prev.has(groupId)) return prev;
+      const next = new Set(prev);
+      next.delete(groupId);
+      return next;
+    });
     saveLocalWhatsappGroups(updated, viewMode === "all" ? undefined : targetUser);
-    const res = await persistWhatsappGroupsDetailed(updated, targetUser, {
-      removeGroupId: groupId,
+    const res = await persistWhatsappGroupsDetailed([], targetUser, {
+      removeGroupIds: [groupId],
+      removeAllOwners: viewMode === "all",
+      skipLocalSave: true,
     });
     applyPersistFeedback(res, "Grupo eliminado del directorio.");
+  };
+
+  const toggleSelectGroup = (groupId: string, index: number, shiftKey: boolean) => {
+    setBulkDeleteConfirm(false);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (shiftKey && lastSelectedIdxRef.current !== null) {
+        const start = Math.min(lastSelectedIdxRef.current, index);
+        const end = Math.max(lastSelectedIdxRef.current, index);
+        const shouldSelect = !prev.has(groupId);
+        for (let i = start; i <= end; i++) {
+          const item = visibleGroups[i];
+          if (!item) continue;
+          if (shouldSelect) next.add(item.id);
+          else next.delete(item.id);
+        }
+      } else {
+        if (next.has(groupId)) next.delete(groupId);
+        else next.add(groupId);
+      }
+      return next;
+    });
+    lastSelectedIdxRef.current = index;
+  };
+
+  const selectAllVisible = () => {
+    setBulkDeleteConfirm(false);
+    setSelectedIds(new Set(visibleGroups.map((g) => g.id)));
+  };
+
+  const selectAllFiltered = () => {
+    setBulkDeleteConfirm(false);
+    setSelectedIds(new Set(filteredGroups.map((g) => g.id)));
+  };
+
+  const selectAllWithoutLink = () => {
+    setBulkDeleteConfirm(false);
+    setSelectedIds(new Set(filteredGroups.filter((g) => !g.inviteUrl).map((g) => g.id)));
+  };
+
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+    setBulkDeleteConfirm(false);
+    lastSelectedIdxRef.current = null;
+  };
+
+  const handleBulkDeleteSelected = async () => {
+    const idsToRemove = Array.from(selectedIds);
+    if (idsToRemove.length === 0) return;
+    setBulkDeleting(true);
+    const removeSet = new Set(idsToRemove);
+    const targetUser = viewMode === "all" ? normalizedCurrent : selectedUser;
+    const updated = groups.filter((g) => !removeSet.has(g.id));
+    setGroups(updated);
+    setSelectedIds(new Set());
+    setBulkDeleteConfirm(false);
+    lastSelectedIdxRef.current = null;
+    saveLocalWhatsappGroups(updated, viewMode === "all" ? undefined : targetUser);
+
+    const res = await persistWhatsappGroupsDetailed([], targetUser, {
+      removeGroupIds: idsToRemove,
+      removeAllOwners: viewMode === "all",
+      skipLocalSave: true,
+    });
+    setBulkDeleting(false);
+    if (res.ok) playCopyChime?.();
+    applyPersistFeedback(
+      res,
+      `${idsToRemove.length} ${idsToRemove.length === 1 ? "grupo eliminado" : "grupos eliminados"} del directorio.`
+    );
   };
 
   const handleCopyGroupToMyDirectory = async (group: WhatsappGroupItem) => {
@@ -1385,6 +1487,93 @@ export function WhatsappDirectoryModal({
           </div>
         </div>
 
+        {/* Bulk Selection & Mass Delete Bar */}
+        {filteredGroups.length > 0 && (
+          <div className="px-5 py-2 bg-[#0B121D] border-b border-[#1A2636] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-slate-400 mr-1">
+                {selectedIds.size > 0 ? (
+                  <b className="text-[#38BDF8]">{selectedIds.size} seleccionados</b>
+                ) : (
+                  "Selección rápida (Shift+clic para rango):"
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={selectAllVisible}
+                className="px-2 py-0.5 rounded bg-[#131D2A] hover:bg-[#1E3046] border border-[#223348] text-slate-300 hover:text-white cursor-pointer transition-colors"
+              >
+                Visibles ({visibleGroups.length})
+              </button>
+              {filteredGroups.length > visibleGroups.length && (
+                <button
+                  type="button"
+                  onClick={selectAllFiltered}
+                  className="px-2 py-0.5 rounded bg-[#131D2A] hover:bg-[#1E3046] border border-[#223348] text-slate-300 hover:text-white cursor-pointer transition-colors"
+                >
+                  Todos filtrados ({filteredGroups.length})
+                </button>
+              )}
+              {filteredGroups.some((g) => !g.inviteUrl) && (
+                <button
+                  type="button"
+                  onClick={selectAllWithoutLink}
+                  className="px-2 py-0.5 rounded bg-amber-950/40 hover:bg-amber-900/50 border border-amber-600/40 text-amber-200 cursor-pointer transition-colors"
+                >
+                  Sin enlace ({filteredGroups.filter((g) => !g.inviteUrl).length})
+                </button>
+              )}
+              {selectedIds.size > 0 && (
+                <button
+                  type="button"
+                  onClick={clearSelection}
+                  className="px-2 py-0.5 rounded text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Limpiar
+                </button>
+              )}
+            </div>
+
+            {selectedIds.size > 0 && (
+              <div className="flex items-center gap-2">
+                {!bulkDeleteConfirm ? (
+                  <button
+                    type="button"
+                    onClick={() => setBulkDeleteConfirm(true)}
+                    disabled={bulkDeleting}
+                    className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-red-600/20 hover:bg-red-600/35 border border-red-500/60 text-red-200 font-bold cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                    <span>Borrar seleccionados ({selectedIds.size})</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5 bg-red-950/70 border border-red-500/70 rounded-md px-2.5 py-1">
+                    <span className="text-red-100 font-semibold">
+                      ¿Eliminar {selectedIds.size} {selectedIds.size === 1 ? "grupo" : "grupos"}?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleBulkDeleteSelected()}
+                      disabled={bulkDeleting}
+                      className="px-2.5 py-0.5 rounded bg-red-600 hover:bg-red-500 text-white font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      {bulkDeleting ? "Borrando…" : "Sí, borrar"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBulkDeleteConfirm(false)}
+                      disabled={bulkDeleting}
+                      className="px-2 py-0.5 rounded border border-slate-600 text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Modal Inline Add New Group */}
         {isAddingNew && (
           <div className="bg-[#121E2E] border-b border-[#254160] px-5 py-3 animate-in slide-in-from-top duration-150">
@@ -1480,18 +1669,34 @@ export function WhatsappDirectoryModal({
             </div>
           ) : (
             <>
-              {visibleGroups.map((group) => {
+              {visibleGroups.map((group, groupIndex) => {
               const hasLink = Boolean(group.inviteUrl);
               const isEditing = editingGroupId === group.id;
+              const isSelected = selectedIds.has(group.id);
               const ownerName = group.owner ? normalizePerson(group.owner) : undefined;
               const isMine = ownerName === normalizedCurrent;
 
               return (
                 <div
                   key={group.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-lg bg-[#111824] hover:bg-[#141E2E] border border-[#1E2C3E] hover:border-[#2D435E] transition-all gap-3"
+                  className={`flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-lg border transition-all gap-3 ${
+                    isSelected
+                      ? "bg-[#142235] border-[#38BDF8]/70 shadow-[0_0_0_1px_rgba(56,189,248,0.2)]"
+                      : "bg-[#111824] hover:bg-[#141E2E] border-[#1E2C3E] hover:border-[#2D435E]"
+                  }`}
                 >
                   <div className="flex items-start sm:items-center gap-3 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => {}}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleSelectGroup(group.id, groupIndex, e.shiftKey);
+                      }}
+                      aria-label={`Seleccionar ${group.name}`}
+                      className="mt-1 sm:mt-0 w-4 h-4 rounded border-slate-600 bg-[#0B131E] accent-[#38BDF8] cursor-pointer shrink-0"
+                    />
                     <div className="w-8 h-8 rounded-full bg-[#182638] border border-[#2B3F58] flex items-center justify-center text-[#38BDF8] shrink-0 font-bold text-xs">
                       {group.name.slice(0, 2).toUpperCase()}
                     </div>
@@ -1655,12 +1860,16 @@ export function WhatsappDirectoryModal({
                           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all shadow-sm ${
                             hasLink
                               ? "bg-[#25D366] hover:bg-[#20BD5A] text-slate-950 font-bold shadow-[0_0_10px_rgba(37,211,102,0.3)]"
-                              : "bg-[#1E293B] hover:bg-[#334155] text-slate-200"
+                              : "bg-[#16273B] hover:bg-[#1E3A5F] border border-[#38BDF8]/40 text-[#7DD3FC]"
                           }`}
-                          title={hasLink ? "Abrir directamente en WhatsApp" : "Buscar en WhatsApp Web (copia el nombre)"}
+                          title={
+                            hasLink
+                              ? "Abrir grupo directamente en WhatsApp"
+                              : `Abrir WhatsApp Web y buscar "${buildWhatsappSearchQuery(group.name)}" automáticamente`
+                          }
                         >
                           <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
-                          <span>{hasLink ? "Abrir Grupo" : "Abrir Web"}</span>
+                          <span>{hasLink ? "Abrir Grupo" : "Buscar en WPP"}</span>
                         </button>
 
                         <button

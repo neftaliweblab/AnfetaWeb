@@ -11,6 +11,7 @@ const {
   findPersonRapidosGroup,
   scoreRapidosCandidate,
   DEFAULT_RAPIDOS_INVITE_URLS,
+  buildWhatsappSearchQuery,
   fetchRemoteWhatsappGroupsDetailed,
   persistWhatsappGroupsDetailed,
 } = require('../src/lib/whatsappDirectory.ts');
@@ -197,11 +198,41 @@ for (const [person, expectedUrl] of Object.entries(DEFAULT_RAPIDOS_INVITE_URLS))
 const pinnedJohn = findPersonRapidosGroup("John", realCatalog, { John: "120363426631694301@g.us" });
 assert.equal(pinnedJohn?.id, "120363426631694301@g.us");
 
-// Test 10: Error & offline detection on remote fetch/persist
+// Test 10: Clean WhatsApp sidebar search query builder
+assert.equal(
+  buildWhatsappSearchQuery("||||||||||||||||| EDWIN 13-Junio |||||||||||||||||||||||||||||| RAPIDOS y FTF rrrrrrrrrr eedwi"),
+  "EDWIN 13-Junio"
+);
+assert.equal(
+  buildWhatsappSearchQuery("----------------zPROY fortelite.com aabri wwebs ffort aabri E01F01 KarlaMata"),
+  "zPROY fortelite.com aabri wwebs ffort aabri"
+);
+assert.equal(
+  buildWhatsappSearchQuery("Apartallante - Web & Ads"),
+  "Apartallante - Web & Ads"
+);
+assert.equal(buildWhatsappSearchQuery("   "), "");
+
+// Test 11: Error & offline detection + bulk delete payload on remote fetch/persist
 (async () => {
   const originalFetch = global.fetch;
   try {
-    // 10a. Network error -> offline=true + clear error message
+    // 11a. Bulk delete sends removeGroupIds + removeAllOwners cleanly
+    let capturedBody = null;
+    global.fetch = async (_url, init) => {
+      capturedBody = JSON.parse(init.body);
+      return { ok: true, status: 200, json: async () => ({ success: true, removedCount: 2 }) };
+    };
+    const bulkRes = await persistWhatsappGroupsDetailed([], "Neftali", {
+      removeGroupIds: ["g1@g.us", "g2@g.us"],
+      removeAllOwners: true,
+      skipLocalSave: true,
+    });
+    assert.equal(bulkRes.ok, true);
+    assert.deepEqual(capturedBody.removeGroupIds, ["g1@g.us", "g2@g.us"]);
+    assert.equal(capturedBody.removeAllOwners, true);
+
+    // 11b. Network error -> offline=true + clear error message
     global.fetch = async () => { throw new TypeError("Failed to fetch"); };
     const netErr = await fetchRemoteWhatsappGroupsDetailed("Neftali", { all: true });
     assert.equal(netErr.ok, false);

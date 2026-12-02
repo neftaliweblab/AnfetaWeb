@@ -353,11 +353,338 @@
     document.body.appendChild(btn);
   }
 
+  // Strictly read-only sidebar search helper (NEVER touches #main composer or sends messages)
+  function findSidebarSearchInput() {
+    const side = document.querySelector("#side");
+    if (!side) return null;
+    return (
+      side.querySelector('[data-testid="chat-list-search"]') ||
+      side.querySelector('div[contenteditable="true"][data-tab="3"]') ||
+      side.querySelector('div[role="textbox"][contenteditable="true"]') ||
+      side.querySelector('input[type="text"], input[type="search"]')
+    );
+  }
+
+  function applyQueryToSidebarInput(input, query) {
+    // Clear previous search if WhatsApp shows a cancel/clear button inside #side
+    const side = document.querySelector("#side");
+    const clearBtn = side?.querySelector(
+      'button[aria-label*="Cancelar"], button[aria-label*="Cancel"], button[aria-label*="Limpiar"], button[aria-label*="Clear"], span[data-icon="x-alt"]'
+    );
+    if (clearBtn) {
+      const clickable = clearBtn.closest("button") || clearBtn;
+      if (clickable instanceof HTMLElement) clickable.click();
+    }
+
+    input.focus();
+
+    if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) {
+      input.select();
+      input.value = query;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    }
+
+    // Lexical / contenteditable search box used by WhatsApp Web
+    try {
+      const sel = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(input);
+      if (sel) {
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      document.execCommand("delete", false);
+      const inserted = document.execCommand("insertText", false, query);
+      if (!inserted) {
+        input.textContent = query;
+        input.dispatchEvent(new InputEvent("input", { bubbles: true, data: query, inputType: "insertText" }));
+      }
+      return true;
+    } catch {
+      input.textContent = query;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    }
+  }
+
+  function normalizeCompareText(value) {
+    return String(value || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
+
+  function clickBestMatchingSidebarChat(query, fullGroupName) {
+    const targetFull = normalizeCompareText(fullGroupName || query);
+    const targetQuery = normalizeCompareText(query);
+    if (!targetQuery) return false;
+
+    const rows = Array.from(
+      document.querySelectorAll('#pane-side div[role="listitem"], #pane-side div[data-testid="cell-frame-container"]')
+    );
+    if (rows.length === 0) return false;
+
+    let exactMatch = null;
+    const partialMatches = [];
+
+    for (const row of rows) {
+      const titleEl = row.querySelector('span[title], [data-testid="cell-frame-title"] span[title], [data-testid="cell-frame-title"]');
+      const rawTitle = (titleEl?.getAttribute("title") || titleEl?.textContent || "").trim();
+      if (!rawTitle) continue;
+      const normTitle = normalizeCompareText(rawTitle);
+
+      if (normTitle === targetFull || normTitle === targetQuery) {
+        exactMatch = { row, title: rawTitle };
+        break;
+      }
+      if (
+        (targetFull.length >= 6 && (normTitle.includes(targetFull) || targetFull.includes(normTitle))) ||
+        (targetQuery.length >= 4 && normTitle.includes(targetQuery))
+      ) {
+        partialMatches.push({ row, title: rawTitle });
+      }
+    }
+
+    const chosen = exactMatch || (partialMatches.length === 1 ? partialMatches[0] : null);
+    if (!chosen) return false;
+
+    const clickTarget =
+      chosen.row.querySelector('[data-testid="cell-frame-container"], [role="gridcell"], [tabindex="-1"]') ||
+      chosen.row;
+
+    try {
+      clickTarget.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, view: window }));
+      clickTarget.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, view: window }));
+      clickTarget.click();
+      createNotification(`✅ Grupo abierto: "${chosen.title}"`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function runSidebarSearch(rawQuery, rawGroupName) {
+    const query = String(rawQuery || "").trim();
+    const groupName = String(rawGroupName || rawQuery || "").trim();
+    if (!query) return;
+
+    let attempts = 0;
+    const maxAttempts = 40; // Up to ~16s while WhatsApp Web finishes booting
+    const trySearch = () => {
+      attempts++;
+      const input = findSidebarSearchInput();
+      if (input) {
+        // Tiny delay so Lexical finishes mounting handlers
+        setTimeout(() => {
+          applyQueryToSidebarInput(input, query);
+          createNotification(`🔍 Buscando "${query}" en WhatsApp Web…`);
+
+          // Poll briefly for sidebar search results and auto-open exact match (read-only)
+          let matchAttempts = 0;
+          const tryOpenMatch = () => {
+            matchAttempts++;
+            if (clickBestMatchingSidebarChat(query, groupName)) return;
+            if (matchAttempts < 10) {
+              setTimeout(tryOpenMatch, 350);
+            }
+          };
+          setTimeout(tryOpenMatch, 450);
+        }, 120);
+        return;
+      }
+      if (attempts < maxAttempts) {
+        setTimeout(trySearch, 400);
+      } else {
+        createNotification(`⚠️ No se encontró el buscador de chats. Pega "${query}" con Ctrl+V.`, false);
+      }
+    };
+    trySearch();
+  }
+
+  // Passive, zero-risk invite link detector: when the user opens a group's
+  // "Enlace de invitación" drawer in WhatsApp Web, offer a 1-click button to save it to ANFETA.
+  const seenCapturedLinks = new Set();
+  const INVITE_URL_RE = /https:\/\/chat\.whatsapp\.com\/([A-Za-z0-9_-]{15,})/;
+
+  function getActiveOpenChatTitle() {
+    const headerTitle =
+      document.querySelector('#main header span[title]') ||
+      document.querySelector('#main header [data-testid="conversation-info-header-chat-title"]');
+    return (headerTitle?.getAttribute("title") || headerTitle?.textContent || "").trim();
+  }
+
+  function showPassiveLinkCaptureBanner(groupName, inviteUrl) {
+    const existing = document.getElementById("anfeta-capture-link-banner");
+    if (existing) existing.remove();
+
+    const box = document.createElement("div");
+    box.id = "anfeta-capture-link-banner";
+    box.style.cssText = `
+      position: fixed;
+      top: 76px;
+      right: 24px;
+      z-index: 999998;
+      background: #0B1622;
+      color: #E2E8F0;
+      border: 1px solid #25D366;
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 12px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.55);
+      max-width: 340px;
+    `;
+
+    const titleRow = document.createElement("div");
+    titleRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;";
+    const titleB = document.createElement("b");
+    titleB.style.color = "#4ADE80";
+    titleB.textContent = "🔗 Enlace de grupo detectado";
+    const closeBtn = document.createElement("button");
+    closeBtn.textContent = "✕";
+    closeBtn.style.cssText = "background:transparent;border:none;color:#94A3B8;cursor:pointer;font-size:14px;";
+    closeBtn.onclick = () => box.remove();
+    titleRow.appendChild(titleB);
+    titleRow.appendChild(closeBtn);
+
+    const desc = document.createElement("div");
+    desc.style.cssText = "color:#CBD5E1;margin-bottom:10px;line-height:1.35;word-break:break-word;";
+    desc.textContent = groupName ? `${groupName} → ${inviteUrl}` : inviteUrl;
+
+    const saveBtn = document.createElement("button");
+    saveBtn.textContent = "Guardar enlace en ANFETA";
+    saveBtn.style.cssText =
+      "width:100%;padding:7px 10px;border:none;border-radius:8px;background:#25D366;color:#082012;font-weight:700;font-size:12px;cursor:pointer;";
+
+    saveBtn.onclick = async () => {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "⏳ Guardando…";
+      try {
+        const allGroups = await extractGroupsFromIndexedDB();
+        const normTarget = normalizeCompareText(groupName);
+        const matched = allGroups.find((g) => normalizeCompareText(g.name) === normTarget);
+        const payloadGroup = matched
+          ? { ...matched, inviteUrl, lastSynced: new Date().toISOString() }
+          : {
+              id: `manual_${Date.now()}`,
+              name: groupName || "Grupo WhatsApp",
+              inviteUrl,
+              lastSynced: new Date().toISOString(),
+            };
+
+        const targetUrl = await getTargetAnfetaUrl();
+        if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+          chrome.runtime.sendMessage(
+            { action: "SYNC_WHATSAPP_GROUPS", groups: [payloadGroup], targetUrl },
+            (resp) => {
+              if (resp && resp.ok) {
+                createNotification(`✅ Enlace guardado en ANFETA para "${payloadGroup.name}"`);
+                box.remove();
+              } else {
+                try { navigator.clipboard.writeText(inviteUrl); } catch {}
+                createNotification(`⚠️ ${resp?.error || "No se pudo guardar en ANFETA"} (enlace copiado).`, false);
+                saveBtn.disabled = false;
+                saveBtn.textContent = "Reintentar guardar";
+              }
+            }
+          );
+        }
+      } catch {
+        createNotification("❌ Error al guardar el enlace en ANFETA.", false);
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Reintentar guardar";
+      }
+    };
+
+    box.appendChild(titleRow);
+    box.appendChild(desc);
+    box.appendChild(saveBtn);
+    document.body.appendChild(box);
+  }
+
+  let passiveScanTimer = null;
+  function scanForGroupInviteDrawerLink() {
+    const mainEl = document.querySelector("#main");
+    const sideEl = document.querySelector("#side");
+    const candidates = document.querySelectorAll('a[href^="https://chat.whatsapp.com/"], span, div');
+    for (const el of candidates) {
+      if (mainEl && mainEl.contains(el)) continue;
+      if (sideEl && sideEl.contains(el)) continue;
+      if (el.id === "anfeta-capture-link-banner" || el.closest("#anfeta-capture-link-banner")) continue;
+      const href = el.getAttribute && el.getAttribute("href");
+      const text = href || (el.childElementCount === 0 ? el.textContent : "");
+      if (!text || text.length > 200) continue;
+      const match = text.match(INVITE_URL_RE);
+      if (!match) continue;
+      const inviteUrl = `https://chat.whatsapp.com/${match[1]}`;
+      if (seenCapturedLinks.has(inviteUrl)) return;
+      const groupName = getActiveOpenChatTitle();
+      if (!groupName) return;
+      seenCapturedLinks.add(inviteUrl);
+      showPassiveLinkCaptureBanner(groupName, inviteUrl);
+      return;
+    }
+  }
+
+  function startPassiveInviteLinkObserver() {
+    if (window.__anfetaInviteObserverStarted) return;
+    window.__anfetaInviteObserverStarted = true;
+    const observer = new MutationObserver(() => {
+      if (passiveScanTimer) return;
+      passiveScanTimer = setTimeout(() => {
+        passiveScanTimer = null;
+        scanForGroupInviteDrawerLink();
+      }, 600);
+    });
+    const root = document.querySelector("#app") || document.body;
+    if (root) observer.observe(root, { childList: true, subtree: true });
+  }
+
+  // Listen for direct search commands from the ANFETA extension service worker
+  if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
+    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+      if (message?.action === "WHATSAPP_SEARCH_GROUP") {
+        runSidebarSearch(message.query, message.groupName);
+        sendResponse({ ok: true });
+        return false;
+      }
+    });
+  }
+
+  // Check if opened with ?anfeta_search=... from ANFETA Web
+  let pendingInitialSearch = null;
+  let pendingInitialGroupName = null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get("anfeta_search");
+    const gn = params.get("anfeta_group");
+    if (q && q.trim()) {
+      pendingInitialSearch = q.trim();
+      pendingInitialGroupName = gn ? gn.trim() : q.trim();
+      params.delete("anfeta_search");
+      params.delete("anfeta_group");
+      const cleanSearch = params.toString();
+      const cleanUrl = window.location.pathname + (cleanSearch ? "?" + cleanSearch : "") + window.location.hash;
+      window.history.replaceState({}, "", cleanUrl);
+    }
+  } catch {}
+
   // Wait for WhatsApp Web to load
   const checkInterval = setInterval(() => {
     if (document.querySelector("#pane-side, #app")) {
       injectWidget();
+      startPassiveInviteLinkObserver();
+      if (pendingInitialSearch) {
+        const q = pendingInitialSearch;
+        const gn = pendingInitialGroupName;
+        pendingInitialSearch = null;
+        pendingInitialGroupName = null;
+        runSidebarSearch(q, gn);
+      }
       clearInterval(checkInterval);
     }
-  }, 1500);
+  }, 1000);
 })();

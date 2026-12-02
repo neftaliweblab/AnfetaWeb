@@ -70,6 +70,108 @@ function normalizeGroupNameKey(name: string): string {
   return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+/**
+ * Builds a clean, reliable WhatsApp Web sidebar search query for a group name.
+ * Strips decorative leading pipes/dashes (e.g. "|||||| EDWIN 13-Junio ||||||" -> "EDWIN 13-Junio")
+ * so WhatsApp Web's search box locates the group immediately without failing on repeated symbols.
+ */
+export function buildWhatsappSearchQuery(name: string): string {
+  const raw = String(name || "").trim();
+  if (!raw) return "";
+  // Strip repeated leading decorative characters like pipes/dashes/underscores
+  let cleaned = raw.replace(/^[|\-_•·=\s]+/, "").trim();
+  // If pipes/dashes appear again as a separator after the main label, take the distinctive first segment
+  const beforeDecor = cleaned.split(/\s*[|]{3,}\s*/)[0]?.trim();
+  if (beforeDecor && beforeDecor.length >= 4) {
+    cleaned = beforeDecor;
+  }
+  cleaned = cleaned.replace(/\s+/g, " ").trim();
+  if (!cleaned) cleaned = raw.replace(/\s+/g, " ").trim();
+  if (cleaned.length <= 48) return cleaned;
+  // Cap at ~48 chars without slicing the last word in half
+  const sliced = cleaned.slice(0, 48);
+  const lastSpace = sliced.lastIndexOf(" ");
+  return (lastSpace >= 16 ? sliced.slice(0, lastSpace) : sliced).trim();
+}
+
+export interface OpenWhatsappGroupOptions {
+  onStatus?: (message: string) => void;
+  onCopied?: () => void;
+}
+
+/**
+ * Opens a WhatsApp group directly when an inviteUrl exists, or triggers
+ * automatic read-only sidebar search/open via the ANFETA Chrome extension
+ * (with clipboard + web.whatsapp.com fallback when the extension is absent).
+ * Strictly read/open only — never writes or sends WhatsApp messages.
+ */
+export function openWhatsappGroupFromAnfeta(
+  group: Pick<WhatsappGroupItem, "id" | "name" | "inviteUrl">,
+  options: OpenWhatsappGroupOptions = {}
+): { mode: "direct" | "extension_or_fallback"; query?: string; url?: string } {
+  const directUrl = cleanInviteUrl(group.inviteUrl);
+  if (directUrl) {
+    if (typeof window !== "undefined") {
+      window.open(directUrl, "_blank", "noopener,noreferrer");
+    }
+    return { mode: "direct", url: directUrl };
+  }
+
+  const query = buildWhatsappSearchQuery(group.name) || String(group.name || "").trim();
+  if (typeof window === "undefined") {
+    return { mode: "extension_or_fallback", query };
+  }
+
+  try {
+    if (query && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(query).catch(() => {});
+      options.onCopied?.();
+    }
+  } catch {}
+
+  const requestId = `wpp_search_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  let acked = false;
+
+  const onAck = (event: MessageEvent) => {
+    if (event.origin !== window.location.origin) return;
+    if (
+      event.data?.type === "ANFETA_OPEN_WHATSAPP_SEARCH_ACK" &&
+      event.data?.requestId === requestId
+    ) {
+      acked = true;
+      window.removeEventListener("message", onAck);
+      options.onStatus?.(`Abriendo "${query}" automáticamente en WhatsApp Web…`);
+    }
+  };
+
+  window.addEventListener("message", onAck);
+  window.postMessage(
+    {
+      type: "ANFETA_OPEN_WHATSAPP_SEARCH",
+      requestId,
+      query,
+      groupName: group.name,
+      groupId: group.id,
+    },
+    window.location.origin
+  );
+
+  setTimeout(() => {
+    window.removeEventListener("message", onAck);
+    if (acked) return;
+    const params = new URLSearchParams();
+    if (query) params.set("anfeta_search", query);
+    if (group.name) params.set("anfeta_group", group.name);
+    const searchUrl = `https://web.whatsapp.com/?${params.toString()}`;
+    window.open(searchUrl, "_blank", "noopener,noreferrer");
+    options.onStatus?.(
+      `Copiado "${query}". Se abrió WhatsApp Web (con la extensión ANFETA v1.1.9 abre el grupo solo; si no, pega con Ctrl+V).`
+    );
+  }, 220);
+
+  return { mode: "extension_or_fallback", query };
+}
+
 export function getWhatsappStorageKey(user?: string): string {
   const norm = normalizePerson(user);
   if (norm && norm !== "Sin asignar") {
@@ -593,9 +695,11 @@ export async function fetchRemoteWhatsappGroups(
 export async function persistWhatsappGroupsDetailed(
   groups: WhatsappGroupItem[],
   user?: string,
-  extra?: { removeGroupId?: string }
+  extra?: { removeGroupId?: string; removeGroupIds?: string[]; removeAllOwners?: boolean; skipLocalSave?: boolean }
 ): Promise<WhatsappPersistResult> {
-  saveLocalWhatsappGroups(groups, user);
+  if (!extra?.skipLocalSave) {
+    saveLocalWhatsappGroups(groups, user);
+  }
   const norm = normalizePerson(user);
 
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -615,6 +719,10 @@ export async function persistWhatsappGroupsDetailed(
         user: norm,
         groups,
         ...(extra?.removeGroupId ? { removeGroupId: extra.removeGroupId } : {}),
+        ...(Array.isArray(extra?.removeGroupIds) && extra.removeGroupIds.length > 0
+          ? { removeGroupIds: extra.removeGroupIds }
+          : {}),
+        ...(extra?.removeAllOwners ? { removeAllOwners: true } : {}),
       }),
     });
     const data = await res.json().catch(() => null);

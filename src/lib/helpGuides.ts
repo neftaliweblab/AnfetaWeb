@@ -56,7 +56,7 @@ export const HELP_GUIDES_LIST: readonly HelpGuideEntry[] = [
     slug: "extension-navegador",
     title: "Extensión del navegador (Atajo global y WhatsApp)",
     shortLabel: "Extensión",
-    summary: "Instalar ZIP v1.1.7 en Chrome/Edge/Brave, activar alcance Global y solucionar fallos.",
+    summary: "Instalar ZIP v1.1.9 en Chrome/Edge/Brave, activar alcance Global y solucionar fallos.",
     category: "Acceso e Instalación",
     url: "https://app.notion.com/p/429abd7d91b7818396dbc5e1e87fd10e",
     keywords: ["extension", "chrome", "edge", "brave", "zip", "ctrl+shift+8", "global", "atajo", "preparar-carpeta"],

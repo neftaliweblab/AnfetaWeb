@@ -374,6 +374,67 @@ chrome.runtime.onInstalled?.addListener?.(async (details) => {
 
 if (chrome.runtime?.onMessage?.addListener) {
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message?.action === 'OPEN_WHATSAPP_SEARCH') {
+      (async () => {
+        try {
+          const query = typeof message.query === 'string' ? message.query.trim() : '';
+          if (!query) {
+            sendResponse({ ok: false, error: 'Búsqueda vacía.' });
+            return;
+          }
+          const wppTabs = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' }).catch(() => []);
+          const existingTab = Array.isArray(wppTabs) && wppTabs.length > 0
+            ? (wppTabs.find((t) => t.active) || wppTabs[0])
+            : null;
+
+          if (existingTab && typeof existingTab.id === 'number') {
+            await chrome.tabs.update(existingTab.id, { active: true });
+            if (typeof existingTab.windowId === 'number') {
+              await chrome.windows.update(existingTab.windowId, { focused: true }).catch(() => {});
+            }
+
+            const sendSearch = () =>
+              new Promise((resolve) => {
+                chrome.tabs.sendMessage(
+                  existingTab.id,
+                  { action: 'WHATSAPP_SEARCH_GROUP', query, groupName: message.groupName || query },
+                  (resp) => {
+                    if (chrome.runtime.lastError) {
+                      resolve({ __missing: true });
+                    } else {
+                      resolve(resp || { ok: true });
+                    }
+                  }
+                );
+              });
+
+            let resp = await sendSearch();
+            if (resp && resp.__missing && chrome.scripting?.executeScript) {
+              try {
+                await chrome.scripting.executeScript({
+                  target: { tabId: existingTab.id },
+                  files: ['whatsapp-sync.js'],
+                });
+                resp = await sendSearch();
+              } catch {}
+            }
+            sendResponse({ ok: true, reusedTab: true, resp });
+            return;
+          }
+
+          const params = new URLSearchParams();
+          params.set('anfeta_search', query);
+          if (message.groupName) params.set('anfeta_group', String(message.groupName));
+          const url = 'https://web.whatsapp.com/?' + params.toString();
+          await chrome.tabs.create({ url, active: true });
+          sendResponse({ ok: true, reusedTab: false });
+        } catch (err) {
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+      })();
+      return true;
+    }
+
     if (message?.action === 'SYNC_WHATSAPP_GROUPS') {
       (async () => {
         try {

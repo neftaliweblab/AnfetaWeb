@@ -135,4 +135,25 @@
     }
     return false;
   });
+
+  // Forward "Buscar en WPP" requests from ANFETA Web to the service worker (read-only sidebar search)
+  window.addEventListener('message', (event) => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (!data || data.type !== 'ANFETA_OPEN_WHATSAPP_SEARCH') return;
+    const query = typeof data.query === 'string' ? data.query.trim() : '';
+    if (!query) return;
+    try {
+      window.postMessage(
+        { type: 'ANFETA_OPEN_WHATSAPP_SEARCH_ACK', requestId: data.requestId },
+        window.location.origin
+      );
+      chrome.runtime.sendMessage({
+        action: 'OPEN_WHATSAPP_SEARCH',
+        query,
+        groupName: data.groupName || query,
+        groupId: data.groupId,
+      });
+    } catch {}
+  });
 })();
