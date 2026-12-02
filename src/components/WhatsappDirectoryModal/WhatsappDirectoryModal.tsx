@@ -307,6 +307,7 @@ export function WhatsappDirectoryModal({
   const [rapidosPins, setRapidosPins] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [filterType, setFilterType] = useState<"all" | "with_link" | "without_link">("all");
+  const [visibleLimit, setVisibleLimit] = useState<number>(80);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editLinkValue, setEditLinkValue] = useState("");
@@ -492,6 +493,17 @@ export function WhatsappDirectoryModal({
 
     return result;
   }, [groups, searchQuery, filterType]);
+
+  // Reset pagination window whenever search/filter/view changes
+  useEffect(() => {
+    setVisibleLimit(80);
+  }, [searchQuery, filterType, viewMode, selectedUser, isOpen]);
+
+  const visibleGroups = useMemo(
+    () => filteredGroups.slice(0, visibleLimit),
+    [filteredGroups, visibleLimit]
+  );
+  const remainingGroupsCount = Math.max(0, filteredGroups.length - visibleGroups.length);
 
   const handleCopyLink = (group: WhatsappGroupItem) => {
     const url = group.inviteUrl || `https://web.whatsapp.com/`;
@@ -794,7 +806,7 @@ export function WhatsappDirectoryModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in duration-150">
       <div className="relative flex flex-col w-full max-w-4xl h-[88vh] max-h-[820px] bg-[#0B0F17] border border-[#202E42] rounded-xl shadow-2xl overflow-hidden text-slate-200">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-[#0F1622] border-b border-[#1E293B] shrink-0">
@@ -968,7 +980,7 @@ export function WhatsappDirectoryModal({
 
         {/* Full Step-by-Step Guide Modal Dialog */}
         {showHelpModal && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 sm:p-6 animate-in fade-in duration-150">
+          <div className="fixed inset-0 z-[140] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 sm:p-6 animate-in fade-in duration-150">
             <div className="bg-[#0B121C] border border-[#223952] rounded-2xl max-w-2xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden text-slate-200">
               {/* Modal Header */}
               <div className="flex items-center justify-between px-6 py-4 bg-[#0F1826] border-b border-[#1E2E42] shrink-0">
@@ -1155,7 +1167,7 @@ export function WhatsappDirectoryModal({
 
         {/* Manual Paste Modal Dialog */}
         {showManualPaste && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-150">
+          <div className="fixed inset-0 z-[140] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-150">
             <div className="bg-[#0F1622] border border-[#2B4058] rounded-xl max-w-lg w-full p-5 shadow-2xl space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -1467,7 +1479,8 @@ export function WhatsappDirectoryModal({
               )}
             </div>
           ) : (
-            filteredGroups.map((group) => {
+            <>
+              {visibleGroups.map((group) => {
               const hasLink = Boolean(group.inviteUrl);
               const isEditing = editingGroupId === group.id;
               const ownerName = group.owner ? normalizePerson(group.owner) : undefined;
@@ -1662,7 +1675,26 @@ export function WhatsappDirectoryModal({
                   </div>
                 </div>
               );
-            })
+            })}
+              {remainingGroupsCount > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-2 pb-1">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit((prev) => prev + 80)}
+                    className="px-4 py-1.5 rounded-lg bg-[#162232] hover:bg-[#1E3046] border border-[#263A52] text-xs font-semibold text-[#7DD3FC] cursor-pointer transition-colors"
+                  >
+                    Mostrar más grupos ({remainingGroupsCount} restantes)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit(filteredGroups.length)}
+                    className="px-3 py-1.5 rounded-lg bg-transparent hover:bg-[#162232] border border-slate-700 text-xs text-slate-300 cursor-pointer transition-colors"
+                  >
+                    Mostrar todos ({filteredGroups.length})
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -1670,7 +1702,8 @@ export function WhatsappDirectoryModal({
         <div className="flex items-center justify-between px-5 py-3 bg-[#0F1622] border-t border-[#1E293B] text-xs text-slate-400">
           <div className="flex items-center gap-3">
             <span className="font-mono text-[11px] text-slate-500">
-              Mostrando {filteredGroups.length} de {groups.length} grupos ({viewMode === "all" ? "Equipo" : selectedUser})
+              Mostrando {visibleGroups.length} de {filteredGroups.length} grupos
+              {filteredGroups.length !== groups.length ? ` (${groups.length} total)` : ""} ({viewMode === "all" ? "Equipo" : selectedUser})
             </span>
           </div>
 
