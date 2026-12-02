@@ -1,5 +1,6 @@
 import { CreationFeedback } from "@/components/CreationFeedback";
 import {ConnectionStatus} from '@/components/Pwa/ConnectionStatus';
+import { CompanionBridge } from "@/components/CompanionBridge";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
@@ -38,6 +39,7 @@ export default function RootLayout({
       </head>
       <body className="h-full w-full overflow-hidden bg-[#080B0F] text-[#F1F5F9]">
         {children}
+        <CompanionBridge />
         <ConnectionStatus />
         <CreationFeedback />
       </body>

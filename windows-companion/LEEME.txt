@@ -1,0 +1,23 @@
+ANFETA Atajos Globales para Windows (v1.0.0)
+============================================
+
+Complemento nativo ligero para Windows 10/11 que registra atajos globales
+directamente en el sistema operativo (sin extension del navegador y sin que
+se duerma despues de 5-10 minutos).
+
+INSTALACION (1 sola vez, sin permisos de administrador):
+1. Extrae todos los archivos de este ZIP en una carpeta.
+2. Haz doble clic en: Instalar-ANFETA-Atajos.cmd
+   (Si Windows muestra SmartScreen, pulsa "Mas informacion" -> "Ejecutar de todas formas").
+3. Veras el icono azul "A" de ANFETA junto al reloj de Windows.
+4. En ANFETA Web -> Config -> General veras el estado "Complemento activo"
+   y podras personalizar los atajos de Mostrar/Minimizar, Buscador <-> Calendario
+   y cada modulo.
+
+ATAJOS PREDETERMINADOS:
+- Ctrl + Shift + 8 : Mostrar / Minimizar ANFETA desde cualquier aplicacion
+- Ctrl + Shift + 9 : Alternar Buscador <-> Calendario (incluso fuera del navegador)
+- Alt  + Shift + M : Cambiar al siguiente modulo
+
+DESINSTALACION:
+- Ejecuta Desinstalar-ANFETA-Atajos.cmd

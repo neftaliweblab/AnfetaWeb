@@ -46,6 +46,7 @@ import { normalizePerson } from "@/services/identityNormalizer";
 
 import { DropboxConnectModal } from "@/components/DropboxConnectModal/DropboxConnectModal";
 import { HelpGuideBanner, HelpGuideLink } from "@/components/HelpGuideLink";
+import { CompanionHotkeysSection } from "./CompanionHotkeysSection";
 import {
   ModalPositionMode,
   getModalPositionConfig,
@@ -895,11 +896,14 @@ export function SettingsModal({
             </div>
           </div>
 
-          {/* Dropbox & Notion Config */}
+          {/* Complemento nativo Windows (Atajos Globales sin extensión) */}
+          <CompanionHotkeysSection />
 
-          <details className="rounded border border-cyan-900 bg-slate-900 p-3 space-y-2.5" aria-label="Atajo global de ANFETA Web">
+          {/* Alternativa: Extensión del navegador */}
 
-            <summary className="cursor-pointer font-semibold text-cyan-200">Atajos para abrir y minimizar ANFETA (Extensión v1.1.6)</summary>
+          <details className="rounded border border-slate-700 bg-slate-900/70 p-3 space-y-2.5" aria-label="Atajo global de ANFETA Web">
+
+            <summary className="cursor-pointer font-semibold text-slate-300">Alternativa: Extensión del navegador (v1.1.6) y atajos internos</summary>
 
             <HelpGuideBanner
               slug="extension-navegador"

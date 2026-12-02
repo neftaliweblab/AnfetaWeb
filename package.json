@@ -12,7 +12,8 @@
     "test:supabase": "node scripts/supabase-tests.cjs",
     "test:whatsapp-directory": "node scripts/whatsapp-directory.test.cjs",
     "test:hotkey": "node scripts/anfeta-hotkey.test.cjs && node scripts/calendar-grid.test.cjs",
-    "pack:extension": "node scripts/pack-extension.cjs"
+    "pack:extension": "node scripts/pack-extension.cjs",
+    "pack:companion": "node scripts/pack-companion.cjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
