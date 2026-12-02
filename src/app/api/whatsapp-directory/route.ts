@@ -219,10 +219,14 @@ async function backupToSupabase(
     const rows = Array.from(dedupMap.values());
 
     if (rows.length > 0) {
-      const { error } = await admin.from("whatsapp_groups").upsert(rows, { onConflict: "owner,group_id" });
-      if (error) {
-        console.warn("[whatsapp-directory] Supabase upsert warning:", error.message);
-        return { ok: false, warning: `Guardado local OK, pero falló el respaldo en Supabase: ${error.message}` };
+      // Chunk large sync batches (e.g. 900+ groups) so PostgREST stays fast and within payload limits
+      for (let i = 0; i < rows.length; i += 250) {
+        const chunk = rows.slice(i, i + 250);
+        const { error } = await admin.from("whatsapp_groups").upsert(chunk, { onConflict: "owner,group_id" });
+        if (error) {
+          console.warn("[whatsapp-directory] Supabase upsert warning:", error.message);
+          return { ok: false, warning: `Guardado local OK, pero falló el respaldo en Supabase: ${error.message}` };
+        }
       }
     }
     return { ok: true };

@@ -57,6 +57,11 @@ document.getElementById('saveUrl').addEventListener('click', async () => {
     await chrome.storage.local.remove('customAppUrl');
   } else {
     await chrome.storage.local.set({ customAppUrl: check.value });
+    try {
+      if (chrome.permissions?.request) {
+        await chrome.permissions.request({ origins: [`${check.value}*`] });
+      }
+    } catch {}
   }
   status.textContent = 'Guardado';
   setTimeout(() => {

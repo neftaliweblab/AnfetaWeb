@@ -1,9 +1,12 @@
 const DEFAULT_URL = 'https://anfeta-web.onrender.com/';
 const KNOWN_ORIGINS = [
+  'https://anfeta-web-ijxg.onrender.com/*',
   'https://anfeta-web.onrender.com/*',
   'https://*.onrender.com/*',
   'https://anfeta-web.vercel.app/*',
   'https://anfeta-web-iota.vercel.app/*',
+  'https://*.weblab.mx/*',
+  'https://*.anfeta.com/*',
 ];
 
 let inFlightToggle = null;
@@ -66,10 +69,18 @@ function selectBestAnfetaTab(tabs, managedWindowId, focusedWindowId) {
 function matchesConfigOrigin(tabUrl, config) {
   if (!tabUrl || typeof tabUrl !== 'string') return true;
   if (config.isCustom) return tabUrl.startsWith(config.originUrl);
-  if (KNOWN_ORIGINS.some((pattern) => tabUrl.startsWith(pattern.replace(/\*$/, '')))) return true;
+  if (KNOWN_ORIGINS.some((pattern) => !pattern.includes('*.') && tabUrl.startsWith(pattern.replace(/\*$/, '')))) return true;
   try {
     const parsed = new URL(tabUrl);
-    return parsed.protocol === 'https:' && parsed.hostname.endsWith('.onrender.com') && parsed.hostname.includes('anfeta');
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      (host.endsWith('.onrender.com') && host.includes('anfeta')) ||
+      (host.endsWith('.vercel.app') && host.includes('anfeta')) ||
+      host.endsWith('.weblab.mx') ||
+      host.endsWith('.anfeta.com') ||
+      host === 'anfeta.com'
+    );
   } catch {
     return false;
   }
@@ -445,18 +456,24 @@ if (chrome.runtime?.onMessage?.addListener) {
               ...KNOWN_ORIGINS,
               'http://localhost:3000/*',
               'http://localhost:3001/*',
+              'http://127.0.0.1:3000/*',
+              'http://127.0.0.1:3001/*',
             ])
           );
 
           const queriedTabs = await chrome.tabs.query({ url: queryPatterns }).catch(() => []);
           const anfetaTabs = (Array.isArray(queriedTabs) ? queriedTabs : []).filter((t) => {
-            if (!t?.url) return false;
+            if (!t?.url || t.discarded) return false;
             if (matchesConfigOrigin(t.url, config)) return true;
-            return /^http:\/\/localhost:(?:3000|3001)\//.test(t.url);
+            return /^http:\/\/(?:localhost|127\.0\.0\.1):(?:3000|3001)\//.test(t.url);
           });
 
-          const targetTab = selectBestAnfetaTab(anfetaTabs);
-          if (!targetTab || typeof targetTab.id !== 'number') {
+          const primaryTab = selectBestAnfetaTab(anfetaTabs);
+          const orderedTabs = primaryTab
+            ? [primaryTab, ...anfetaTabs.filter((t) => t.id !== primaryTab.id)]
+            : [];
+
+          if (orderedTabs.length === 0) {
             sendResponse({
               ok: false,
               needsOpenTab: true,
@@ -465,47 +482,57 @@ if (chrome.runtime?.onMessage?.addListener) {
             return;
           }
 
-          const sendToBridge = () =>
-            new Promise((resolve) => {
-              chrome.tabs.sendMessage(
-                targetTab.id,
-                { action: 'ANFETA_SYNC_WHATSAPP_GROUPS', groups: message.groups },
-                (resp) => {
-                  if (chrome.runtime.lastError) {
-                    resolve({ __bridgeMissing: true, error: chrome.runtime.lastError.message });
-                  } else {
-                    resolve(resp || { ok: false, error: 'Sin respuesta de la pestaña de ANFETA.' });
+          let lastFailure = null;
+          for (const candidateTab of orderedTabs) {
+            if (typeof candidateTab.id !== 'number') continue;
+
+            const sendToBridge = () =>
+              new Promise((resolve) => {
+                chrome.tabs.sendMessage(
+                  candidateTab.id,
+                  { action: 'ANFETA_SYNC_WHATSAPP_GROUPS', groups: message.groups },
+                  (resp) => {
+                    if (chrome.runtime.lastError) {
+                      resolve({ __bridgeMissing: true, error: chrome.runtime.lastError.message });
+                    } else {
+                      resolve(resp || { ok: false, error: 'Sin respuesta de la pestaña de ANFETA.' });
+                    }
                   }
-                }
-              );
-            });
-
-          let bridgeResp = await sendToBridge();
-          if (bridgeResp && bridgeResp.__bridgeMissing && chrome.scripting?.executeScript) {
-            try {
-              await chrome.scripting.executeScript({
-                target: { tabId: targetTab.id },
-                files: ['anfeta-bridge.js'],
+                );
               });
-              bridgeResp = await sendToBridge();
-            } catch (injectErr) {
-              bridgeResp = {
-                ok: false,
-                error: injectErr instanceof Error ? injectErr.message : 'No se pudo conectar con la pestaña de ANFETA.',
-              };
+
+            let bridgeResp = await sendToBridge();
+            if (bridgeResp && bridgeResp.__bridgeMissing && chrome.scripting?.executeScript) {
+              try {
+                await chrome.scripting.executeScript({
+                  target: { tabId: candidateTab.id },
+                  files: ['anfeta-bridge.js'],
+                });
+                bridgeResp = await sendToBridge();
+              } catch (injectErr) {
+                const rawMsg = injectErr instanceof Error ? injectErr.message : String(injectErr);
+                let hostLabel = '';
+                try { hostLabel = new URL(candidateTab.url).origin; } catch {}
+                const friendly = /permission|host|cannot access contents/i.test(rawMsg)
+                  ? `Sin permiso de sitio para ${hostLabel || 'ANFETA'}. Recarga la extensión v1.1.10 en chrome://extensions y recarga la pestaña de ANFETA.`
+                  : rawMsg;
+                bridgeResp = { ok: false, error: friendly };
+              }
             }
+
+            if (bridgeResp && bridgeResp.ok) {
+              sendResponse({ ok: true, data: bridgeResp.data });
+              return;
+            }
+            lastFailure = bridgeResp;
           }
 
-          if (bridgeResp && bridgeResp.ok) {
-            sendResponse({ ok: true, data: bridgeResp.data });
-          } else {
-            sendResponse({
-              ok: false,
-              status: bridgeResp?.status,
-              offline: bridgeResp?.offline,
-              error: bridgeResp?.error || 'No se pudo sincronizar con ANFETA.',
-            });
-          }
+          sendResponse({
+            ok: false,
+            status: lastFailure?.status,
+            offline: lastFailure?.offline,
+            error: lastFailure?.error || 'No se pudo sincronizar con ANFETA.',
+          });
         } catch (err) {
           sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
         }

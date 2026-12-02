@@ -7,7 +7,7 @@ const folder = path.join(__dirname, '../browser-extension/anfeta-hotkey');
 const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'manifest.json'), 'utf8'));
 
 assert.equal(manifest.manifest_version, 3);
-assert.equal(manifest.version, '1.1.9');
+assert.equal(manifest.version, '1.1.10');
 assert.ok(manifest.permissions.includes('storage'));
 assert.ok(manifest.permissions.includes('tabs'));
 assert.ok(manifest.permissions.includes('scripting'));
@@ -137,10 +137,13 @@ const toggle = () => vm.runInContext('toggleAnfeta()', context);
   assert.equal(store.managedWindowId, 1);
   assert.equal(tabs[0].url, 'https://anfeta-web.onrender.com/');
   assert.deepEqual(Array.from(lastQueryUrl), [
+    'https://anfeta-web-ijxg.onrender.com/*',
     'https://anfeta-web.onrender.com/*',
     'https://*.onrender.com/*',
     'https://anfeta-web.vercel.app/*',
     'https://anfeta-web-iota.vercel.app/*',
+    'https://*.weblab.mx/*',
+    'https://*.anfeta.com/*',
   ]);
 
   // Test 2: Minimizar ventana dedicada maximizada y conservar estado maximizado al restaurar
