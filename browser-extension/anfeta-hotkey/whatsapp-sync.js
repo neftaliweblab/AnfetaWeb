@@ -123,7 +123,7 @@
             } catch {}
           }
 
-          // 3. Read chats and resolve invite links
+          // 3. Read chats and resolve invite links (including group-metadata fallback)
           try {
             const tx = db.transaction("chat", "readonly");
             const store = tx.objectStore("chat");
@@ -132,49 +132,81 @@
             allReq.onsuccess = () => {
               const rows = allReq.result || [];
               const groups = [];
+              const seenIds = new Set();
+
+              const resolveInviteUrl = (id, rawId, c, meta) => {
+                let inviteUrl = undefined;
+                const rawCode = meta?.inviteCode || meta?.groupMetadata?.inviteCode || meta?.invite || c?.inviteCode;
+                if (rawCode && typeof rawCode === "string") {
+                  inviteUrl = "https://chat.whatsapp.com/" + rawCode.replace(/^https:\/\/chat\.whatsapp\.com\//i, "");
+                }
+                if (!inviteUrl) {
+                  inviteUrl = findInviteLink(meta?.desc) || findInviteLink(meta?.description) || findInviteLink(c?.desc);
+                }
+                if (!inviteUrl) {
+                  inviteUrl = messageLinksMap.get(id) || messageLinksMap.get(rawId?._serialized);
+                }
+                if (!inviteUrl && meta) {
+                  inviteUrl = findInviteLink(meta);
+                }
+                return inviteUrl;
+              };
+
               for (const c of rows) {
                 const rawId = c.id;
                 const id = String(rawId?._serialized || (typeof rawId === "string" ? rawId : "")).trim();
                 const isGroup = c.isGroup === true || id.endsWith("@g.us") || id.includes("@g.us");
                 if (!isGroup) continue;
 
-                const name = String(c.formattedTitle || c.name || c.contact?.name || "").trim();
+                const bareId = id.replace(/@g\.us$/i, "");
+                const meta =
+                  metadataMap.get(id) ||
+                  metadataMap.get(rawId?._serialized) ||
+                  metadataMap.get(rawId?.user) ||
+                  metadataMap.get(bareId);
+
+                const name = String(
+                  c.formattedTitle ||
+                  c.name ||
+                  c.subject ||
+                  c.contact?.name ||
+                  c.contact?.formattedName ||
+                  meta?.subject ||
+                  meta?.name ||
+                  ""
+                ).trim();
                 if (!name) continue;
 
-                const meta = metadataMap.get(id) || metadataMap.get(rawId?._serialized) || metadataMap.get(rawId?.user);
-
-                // A) Direct inviteCode in metadata or chat
-                let inviteUrl = undefined;
-                const rawCode = meta?.inviteCode || meta?.groupMetadata?.inviteCode || meta?.invite || c?.inviteCode;
-                if (rawCode && typeof rawCode === "string") {
-                  inviteUrl = "https://chat.whatsapp.com/" + rawCode.replace(/^https:\/\/chat\.whatsapp\.com\//i, "");
-                }
-
-                // B) Description link (including nested objects)
-                if (!inviteUrl) {
-                  inviteUrl = findInviteLink(meta?.desc) || findInviteLink(meta?.description) || findInviteLink(c?.desc);
-                }
-
-                // C) Link found in message history
-                if (!inviteUrl) {
-                  inviteUrl = messageLinksMap.get(id) || messageLinksMap.get(rawId?._serialized);
-                }
-
-                // D) Full metadata object inspection
-                if (!inviteUrl && meta) {
-                  inviteUrl = findInviteLink(meta);
-                }
+                const finalId = id || `group_${Math.random().toString(36).slice(2, 8)}@g.us`;
+                if (seenIds.has(finalId)) continue;
+                seenIds.add(finalId);
 
                 groups.push({
-                  id: id || `group_${Math.random().toString(36).slice(2, 8)}@g.us`,
+                  id: finalId,
                   name: name,
-                  inviteUrl: inviteUrl,
+                  inviteUrl: resolveInviteUrl(id, rawId, c, meta),
                   participantsCount: Array.isArray(meta?.participants) ? meta.participants.length : undefined,
-                  owner: meta?.owner ? String(meta.owner?._serialized || meta.owner) : undefined,
                   unreadCount: typeof c.unreadCount === "number" ? c.unreadCount : 0,
                   lastSynced: new Date().toISOString(),
                 });
               }
+
+              // 4. Include groups present in group-metadata that were not yet hydrated in chat
+              for (const [mid, meta] of metadataMap.entries()) {
+                if (!mid || !mid.includes("@g.us") || seenIds.has(mid)) continue;
+                const name = String(meta?.subject || meta?.name || "").trim();
+                if (!name) continue;
+                seenIds.add(mid);
+                groups.push({
+                  id: mid,
+                  name: name,
+                  inviteUrl: resolveInviteUrl(mid, meta?.id, null, meta),
+                  participantsCount: Array.isArray(meta?.participants) ? meta.participants.length : undefined,
+                  unreadCount: 0,
+                  lastSynced: new Date().toISOString(),
+                });
+              }
+
               resolve(groups);
             };
           } catch {
@@ -240,12 +272,19 @@
               if (btn) btn.textContent = "✓ Sincronizado";
               setTimeout(() => { if (btn) btn.textContent = "⚡ Sincronizar con ANFETA"; }, 3000);
             } else {
-              // Copy to clipboard fallback if extension background failed
+              // Copy to clipboard fallback if direct sync failed and show exact error
+              let copied = false;
               try {
-                navigator.clipboard.writeText(JSON.stringify({ groups }));
-                createNotification(`📋 ${groups.length} grupos copiados. Pégalos en ANFETA.`);
+                navigator.clipboard.writeText(JSON.stringify({ groups, total: groups.length }, null, 2));
+                copied = true;
               } catch {}
-              createNotification("❌ Error conectando con ANFETA.", false);
+              const reason = resp?.error || "No se pudo conectar con ANFETA.";
+              createNotification(
+                copied
+                  ? `⚠️ ${reason} (${groups.length} grupos copiados al portapapeles para pegar en ANFETA).`
+                  : `❌ ${reason}`,
+                false
+              );
               if (btn) btn.textContent = "⚡ Reintentar sincronizar";
             }
           }

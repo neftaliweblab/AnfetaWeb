@@ -7,7 +7,7 @@ const folder = path.join(__dirname, '../browser-extension/anfeta-hotkey');
 const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'manifest.json'), 'utf8'));
 
 assert.equal(manifest.manifest_version, 3);
-assert.equal(manifest.version, '1.1.6');
+assert.equal(manifest.version, '1.1.7');
 assert.ok(manifest.permissions.includes('storage'));
 assert.ok(manifest.permissions.includes('tabs'));
 assert.ok(manifest.permissions.includes('scripting'));

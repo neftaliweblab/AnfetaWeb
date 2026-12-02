@@ -378,31 +378,72 @@ if (chrome.runtime?.onMessage?.addListener) {
       (async () => {
         try {
           const config = await getTargetConfig();
-          const preferred = normalizeTargetUrl(message.targetUrl)?.originUrl || config.originUrl;
-          const candidates = Array.from(
+          const queryPatterns = Array.from(
             new Set([
-              preferred,
-              'https://anfeta-web.onrender.com/',
-              'https://anfeta-web.vercel.app/',
-              'https://anfeta-web-iota.vercel.app/',
+              ...(Array.isArray(config.queryUrl) ? config.queryUrl : [config.queryUrl]),
+              ...KNOWN_ORIGINS,
+              'http://localhost:3000/*',
+              'http://localhost:3001/*',
             ])
           );
-          let res = null;
-          for (const base of candidates) {
-            const apiUrl = base.replace(/\/+$/, '') + '/api/whatsapp-directory';
-            res = await fetch(apiUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ groups: message.groups }),
-            }).catch(() => null);
-            if (res && res.ok) break;
+
+          const queriedTabs = await chrome.tabs.query({ url: queryPatterns }).catch(() => []);
+          const anfetaTabs = (Array.isArray(queriedTabs) ? queriedTabs : []).filter((t) => {
+            if (!t?.url) return false;
+            if (matchesConfigOrigin(t.url, config)) return true;
+            return /^http:\/\/localhost:(?:3000|3001)\//.test(t.url);
+          });
+
+          const targetTab = selectBestAnfetaTab(anfetaTabs);
+          if (!targetTab || typeof targetTab.id !== 'number') {
+            sendResponse({
+              ok: false,
+              needsOpenTab: true,
+              error: 'Abre ANFETA Web con sesión iniciada para sincronizar directo.',
+            });
+            return;
           }
 
-          if (res && res.ok) {
-            const data = await res.json();
-            sendResponse({ ok: true, data });
+          const sendToBridge = () =>
+            new Promise((resolve) => {
+              chrome.tabs.sendMessage(
+                targetTab.id,
+                { action: 'ANFETA_SYNC_WHATSAPP_GROUPS', groups: message.groups },
+                (resp) => {
+                  if (chrome.runtime.lastError) {
+                    resolve({ __bridgeMissing: true, error: chrome.runtime.lastError.message });
+                  } else {
+                    resolve(resp || { ok: false, error: 'Sin respuesta de la pestaña de ANFETA.' });
+                  }
+                }
+              );
+            });
+
+          let bridgeResp = await sendToBridge();
+          if (bridgeResp && bridgeResp.__bridgeMissing && chrome.scripting?.executeScript) {
+            try {
+              await chrome.scripting.executeScript({
+                target: { tabId: targetTab.id },
+                files: ['anfeta-bridge.js'],
+              });
+              bridgeResp = await sendToBridge();
+            } catch (injectErr) {
+              bridgeResp = {
+                ok: false,
+                error: injectErr instanceof Error ? injectErr.message : 'No se pudo conectar con la pestaña de ANFETA.',
+              };
+            }
+          }
+
+          if (bridgeResp && bridgeResp.ok) {
+            sendResponse({ ok: true, data: bridgeResp.data });
           } else {
-            sendResponse({ ok: false, error: res ? `HTTP ${res.status}` : 'Sin conexión' });
+            sendResponse({
+              ok: false,
+              status: bridgeResp?.status,
+              offline: bridgeResp?.offline,
+              error: bridgeResp?.error || 'No se pudo sincronizar con ANFETA.',
+            });
           }
         } catch (err) {
           sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });

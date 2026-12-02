@@ -68,6 +68,15 @@ import { CalendarTemplatesModal } from "./CalendarTemplatesModal";
 import { CalendarReorderModal } from "./CalendarReorderModal";
 import { AutomationReportModal } from "../DailyProgressPanel/AutomationReportModal";
 import { WhatsappDirectoryModal } from "@/components/WhatsappDirectoryModal/WhatsappDirectoryModal";
+import {
+  cleanInviteUrl,
+  fetchRemoteWhatsappGroupsDetailed,
+  findPersonRapidosGroup,
+  getLocalWhatsappGroups,
+  getRapidosGroupPins,
+  WHATSAPP_GROUPS_UPDATED_EVENT,
+  type WhatsappGroupItem,
+} from "@/lib/whatsappDirectory";
 import { normalizePerson } from "@/services/identityNormalizer";
 import { computeActivityOverlaps } from "@/utils/calendarLayout";
 
@@ -214,6 +223,57 @@ export function CalendarHost({
   const [showReorderModal, setShowReorderModal] = useState(false);
   const [reorderPerson, setReorderPerson] = useState('');
   const [showWhatsappModal, setShowWhatsappModal] = useState(false);
+  const [whatsappModalInitialQuery, setWhatsappModalInitialQuery] = useState("");
+  const [whatsappModalPinPerson, setWhatsappModalPinPerson] = useState<string | undefined>(undefined);
+  const [whatsappDirectoryGroups, setWhatsappDirectoryGroups] = useState<WhatsappGroupItem[]>([]);
+  const [whatsappRapidosPins, setWhatsappRapidosPins] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    const refreshLocal = () => {
+      if (cancelled) return;
+      setWhatsappDirectoryGroups(getLocalWhatsappGroups());
+      setWhatsappRapidosPins(getRapidosGroupPins());
+    };
+    const refreshRemote = async () => {
+      refreshLocal();
+      const res = await fetchRemoteWhatsappGroupsDetailed(undefined, { all: true });
+      if (!cancelled && res.groups.length > 0) {
+        setWhatsappDirectoryGroups(res.groups);
+      }
+    };
+    void refreshRemote();
+    const handleBridge = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type === "ANFETA_WHATSAPP_GROUPS_SYNCED") {
+        void refreshRemote();
+      }
+    };
+    window.addEventListener(WHATSAPP_GROUPS_UPDATED_EVENT, refreshLocal);
+    window.addEventListener("message", handleBridge);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(WHATSAPP_GROUPS_UPDATED_EVENT, refreshLocal);
+      window.removeEventListener("message", handleBridge);
+    };
+  }, [currentUser]);
+
+  const handleOpenPersonRapidosWhatsapp = useCallback(
+    (person: string, group?: WhatsappGroupItem, configureOnly = false) => {
+      const directUrl = cleanInviteUrl(group?.inviteUrl);
+      if (!configureOnly && directUrl) {
+        window.open(directUrl, "_blank", "noopener,noreferrer");
+        return;
+      }
+      if (group?.name && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(group.name).catch(() => {});
+      }
+      setWhatsappModalPinPerson(person);
+      setWhatsappModalInitialQuery(person);
+      setShowWhatsappModal(true);
+    },
+    []
+  );
   const [showCreate, setShowCreate] = useState(false);
   const [durationProposal,setDurationProposal]=useState<any[]|undefined>();
 
@@ -1846,7 +1906,11 @@ export function CalendarHost({
         onOpenStandaloneWindow={onOpenStandaloneWindow}
         calendarPalette={calendarPalette}
         onTogglePalette={handleTogglePalette}
-        onOpenWhatsappGroups={() => setShowWhatsappModal(true)}
+        onOpenWhatsappGroups={() => {
+          setWhatsappModalPinPerson(undefined);
+          setWhatsappModalInitialQuery("");
+          setShowWhatsappModal(true);
+        }}
       />
       {active&&canViewFtfDashboard(currentUser)&&<CalendarFtfPanel key={currentUser+':'+currentDate} currentUser={currentUser} date={currentDate} onOpenActivity={openNotificationActivity} onSelectDate={onSelectDate} onOpenDailyProgress={onOpenDailyProgress} />}
 
@@ -2005,7 +2069,9 @@ export function CalendarHost({
                   >
                     <CalendarColHeader
                       personName={person}
-                      onAction={action=>{if(action==='organize'){setReorderPerson(person);setShowReorderModal(true);}else if(action==='select-day'){handleSelectPersonDay(person);}else if(action==='push-down'){setPushDownDialog({person,normalizeOneHour:true,onlyPending:true});}else if(action==='activities'||action==='progress'){setPreviewTab(action==='activities'?'activities':'checks');setSelectedPersonPreview(person);}else if(action==='summary'||action==='team')setHeaderSummary({person:action==='team'?null:person});else if(action==='left'||action==='right')movePerson(person,action==='left'?-1:1);else if(action==='first'||action==='last')setPeopleOrder(prev=>action==='first'?[person,...prev.filter(p=>p!==person)]:[...prev.filter(p=>p!==person),person]);else if(['small','normal','large','reset'].includes(action))setColumnWidth(action==='small'?180:action==='large'?360:240);else if(action==='hide')setVisiblePeople(prev=>prev.filter(p=>p!==person));else if(action==='return'){const previous=new Date(currentDate+'T12:00:00Z');previous.setUTCDate(previous.getUTCDate()-1);setBatchDefaults({person,day:previous.toISOString().slice(0,10)});setShowBatch(true);}}}
+                      rapidosGroup={findPersonRapidosGroup(person, whatsappDirectoryGroups, whatsappRapidosPins)}
+                      onOpenRapidosWhatsapp={handleOpenPersonRapidosWhatsapp}
+                      onAction={action=>{if(action==='whatsapp-rapidos'){handleOpenPersonRapidosWhatsapp(person,findPersonRapidosGroup(person,whatsappDirectoryGroups,whatsappRapidosPins),true);}else if(action==='organize'){setReorderPerson(person);setShowReorderModal(true);}else if(action==='select-day'){handleSelectPersonDay(person);}else if(action==='push-down'){setPushDownDialog({person,normalizeOneHour:true,onlyPending:true});}else if(action==='activities'||action==='progress'){setPreviewTab(action==='activities'?'activities':'checks');setSelectedPersonPreview(person);}else if(action==='summary'||action==='team')setHeaderSummary({person:action==='team'?null:person});else if(action==='left'||action==='right')movePerson(person,action==='left'?-1:1);else if(action==='first'||action==='last')setPeopleOrder(prev=>action==='first'?[person,...prev.filter(p=>p!==person)]:[...prev.filter(p=>p!==person),person]);else if(['small','normal','large','reset'].includes(action))setColumnWidth(action==='small'?180:action==='large'?360:240);else if(action==='hide')setVisiblePeople(prev=>prev.filter(p=>p!==person));else if(action==='return'){const previous=new Date(currentDate+'T12:00:00Z');previous.setUTCDate(previous.getUTCDate()-1);setBatchDefaults({person,day:previous.toISOString().slice(0,10)});setShowBatch(true);}}}
                       activityCount={countedActivities.length}
                       checklistPercent={checklistPercent}
                       totalChecklistItems={totalChecks}
@@ -2265,7 +2331,13 @@ export function CalendarHost({
         <WhatsappDirectoryModal
           isOpen={showWhatsappModal}
           currentUser={currentUser}
-          onClose={() => setShowWhatsappModal(false)}
+          initialQuery={whatsappModalInitialQuery}
+          pinForPerson={whatsappModalPinPerson}
+          onClose={() => {
+            setShowWhatsappModal(false);
+            setWhatsappModalPinPerson(undefined);
+            setWhatsappModalInitialQuery("");
+          }}
         />
       )}
 

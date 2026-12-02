@@ -69,6 +69,54 @@
   }
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.action === 'ANFETA_SYNC_WHATSAPP_GROUPS') {
+      (async () => {
+        try {
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            sendResponse({ ok: false, offline: true, error: 'Sin conexión a internet.' });
+            return;
+          }
+          const groups = Array.isArray(message.groups) ? message.groups : [];
+          const res = await fetch('/api/whatsapp-directory', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ groups }),
+          });
+          const data = await res.json().catch(() => null);
+          if (!res.ok) {
+            const msg =
+              data?.error ||
+              (res.status === 401
+                ? 'Sesión no iniciada en ANFETA. Inicia sesión e intenta de nuevo.'
+                : `Error del servidor ANFETA (HTTP ${res.status}).`);
+            sendResponse({ ok: false, status: res.status, error: msg });
+            return;
+          }
+          try {
+            window.postMessage(
+              {
+                type: 'ANFETA_WHATSAPP_GROUPS_SYNCED',
+                count: data?.count ?? groups.length,
+                addedCount: data?.addedCount ?? 0,
+                updatedCount: data?.updatedCount ?? 0,
+                unchangedCount: data?.unchangedCount ?? 0,
+              },
+              window.location.origin
+            );
+          } catch {}
+          sendResponse({ ok: true, data });
+        } catch (err) {
+          sendResponse({
+            ok: false,
+            offline: true,
+            error: err instanceof Error ? err.message : 'Conexión perdida con ANFETA.',
+          });
+        }
+      })();
+      return true;
+    }
+
     if (message?.action !== 'ANFETA_SWITCH_MODULE') return;
     const mode = message.mode || 'toggle-search-calendar';
     const before = detectCurrentView();

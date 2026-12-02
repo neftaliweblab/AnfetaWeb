@@ -1,5 +1,5 @@
-import {projectDomains,normalizeProjectDomain} from './whatsappActivityLinks';
-import { normalizePerson } from "@/services/identityNormalizer";
+import { projectDomains } from "./whatsappActivityLinks";
+import { normalizePerson, PERSON_ALIASES } from "@/services/identityNormalizer";
 
 export interface WhatsappGroupItem {
   id: string;
@@ -15,7 +15,60 @@ export interface WhatsappGroupItem {
   linkedPageId?: string;
 }
 
+export interface WhatsappFetchResult {
+  ok: boolean;
+  groups: WhatsappGroupItem[];
+  error?: string;
+  offline?: boolean;
+  status?: number;
+  lastSynced?: string;
+  source: "remote" | "local";
+}
+
+export interface WhatsappPersistResult {
+  ok: boolean;
+  error?: string;
+  warning?: string;
+  offline?: boolean;
+  status?: number;
+  groups?: WhatsappGroupItem[];
+  addedCount?: number;
+  updatedCount?: number;
+  unchangedCount?: number;
+  lastSynced?: string;
+}
+
 const STORAGE_KEY = "anfeta_whatsapp_groups_v1";
+export const RAPIDOS_PINS_STORAGE_KEY = "anfeta_whatsapp_rapidos_pins_v1";
+export const WHATSAPP_GROUPS_UPDATED_EVENT = "anfeta_whatsapp_groups_updated";
+
+const JID_OWNER_RE = /@(?:c\.us|lid|g\.us|s\.whatsapp\.net)$/i;
+const PHONE_ONLY_RE = /^\+?\d{7,}$/;
+
+/**
+ * Strips raw WhatsApp JIDs (e.g. "521811...@c.us", "12345@lid") or phone numbers
+ * that must never be stored as an ANFETA team member owner.
+ */
+export function sanitizeWhatsappOwner(owner?: string | null): string | undefined {
+  if (!owner || typeof owner !== "string") return undefined;
+  const trimmed = owner.trim();
+  if (!trimmed) return undefined;
+  if (JID_OWNER_RE.test(trimmed) || PHONE_ONLY_RE.test(trimmed)) return undefined;
+  const norm = normalizePerson(trimmed);
+  if (!norm || norm === "Sin asignar") return undefined;
+  return norm;
+}
+
+export function isSyntheticGroupId(id?: string | null): boolean {
+  if (!id || typeof id !== "string") return true;
+  const trimmed = id.trim();
+  if (!trimmed) return true;
+  return /^(?:manual_|dom_|group_)/i.test(trimmed) || !trimmed.includes("@g.us");
+}
+
+function normalizeGroupNameKey(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
 
 export function getWhatsappStorageKey(user?: string): string {
   const norm = normalizePerson(user);
@@ -26,10 +79,13 @@ export function getWhatsappStorageKey(user?: string): string {
 }
 
 export function detectGroupDomain(name: string): string | undefined {
-  const exact=projectDomains(name)[0];if(exact)return exact;
+  const exact = projectDomains(name)[0];
+  if (exact) return exact;
   if (!name) return undefined;
   // Check for domain pattern like domain.com, domain.mx, domain.app, etc.
-  const domainMatch = name.match(/\b([a-zA-Z0-9-]+\.(?:com|mx|org|net|io|app|dev|me|tech|co|site|online|store))\b/i);
+  const domainMatch = name.match(
+    /\b([a-zA-Z0-9-]+\.(?:com|mx|org|net|io|app|dev|me|tech|co|site|online|store))\b/i
+  );
   if (domainMatch) return domainMatch[1].toLowerCase();
 
   // Check for project suffix pattern like .webs, .ads, .seo
@@ -47,7 +103,18 @@ export function detectGroupDomain(name: string): string | undefined {
 
 export function cleanInviteUrl(url?: string | null): string | undefined {
   if (!url || typeof url !== "string") return undefined;
-  try{const parsed=new URL(url.trim());return parsed.protocol==='https:'&&parsed.hostname==='chat.whatsapp.com'&&!parsed.username&&!parsed.password&&/^\/[a-zA-Z0-9_-]+\/?$/.test(parsed.pathname)?parsed.toString():undefined;}catch{return undefined;}
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === "https:" &&
+      parsed.hostname === "chat.whatsapp.com" &&
+      !parsed.username &&
+      !parsed.password &&
+      /^\/[a-zA-Z0-9_-]+\/?$/.test(parsed.pathname)
+      ? parsed.toString()
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface MergeResult {
@@ -57,22 +124,325 @@ export interface MergeResult {
   unchangedCount: number;
 }
 
-export function mergeWhatsappGroups(existingList:WhatsappGroupItem[],incomingList:WhatsappGroupItem[],defaultOwner?:string):MergeResult{
- const map=new Map<string,WhatsappGroupItem>();
- const key=(g:WhatsappGroupItem)=>normalizePerson(g.owner||defaultOwner||'')+':'+g.id;
- for(const g of existingList)if(g.id)map.set(key(g),g);
- let addedCount=0,updatedCount=0,unchangedCount=0;
- for(const item of incomingList){
-  if(!item||!String(item.name||'').trim())continue;
-  const name=String(item.name).trim(),owner=item.owner||defaultOwner;
-  const prev=item.id?map.get(key({...item,owner})):Array.from(map.values()).find(g=>normalizePerson(g.owner||defaultOwner||'')===normalizePerson(owner||'')&&g.name.trim().toLowerCase()===name.toLowerCase());
-  const next:WhatsappGroupItem={...prev,...item,id:prev?.id||item.id||'group_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),name,owner:item.owner||prev?.owner||(!prev?defaultOwner:undefined),domain:item.domain||detectGroupDomain(name)||prev?.domain,inviteUrl:cleanInviteUrl(item.inviteUrl)||prev?.inviteUrl,notes:item.notes??prev?.notes,linkedActivityId:item.linkedActivityId||prev?.linkedActivityId,linkedPageId:item.linkedPageId||prev?.linkedPageId};
-  for(const field of ['participantsCount','unreadCount'] as const)if(item[field]===undefined)next[field]=prev?.[field];
-  const changed=!prev||Object.keys(next).some(k=>k!=='lastSynced'&&(next as any)[k]!==(prev as any)[k]);
-  if(!prev)addedCount++;else if(changed)updatedCount++;else unchangedCount++;
-  map.set(key(next),changed?{...next,lastSynced:new Date().toISOString()}:prev!);
- }
- return {groups:[...map.values()].sort((a,b)=>a.name.localeCompare(b.name,'es',{sensitivity:'base'})),addedCount,updatedCount,unchangedCount};
+export interface MergeOptions {
+  /** When true (e.g. unified "Todo el equipo" view), deduplicates identical group IDs across owners. */
+  unifyByGroupId?: boolean;
+}
+
+export function mergeWhatsappGroups(
+  existingList: WhatsappGroupItem[],
+  incomingList: WhatsappGroupItem[],
+  defaultOwner?: string,
+  options: MergeOptions = {}
+): MergeResult {
+  const unify = Boolean(options.unifyByGroupId);
+  const cleanDefaultOwner = sanitizeWhatsappOwner(defaultOwner);
+  const map = new Map<string, WhatsappGroupItem>();
+
+  const makeKey = (id: string, owner?: string): string => {
+    if (unify) return id;
+    return `${sanitizeWhatsappOwner(owner) || cleanDefaultOwner || "Sin asignar"}:${id}`;
+  };
+
+  const findExistingMatch = (
+    incomingId: string,
+    normalizedName: string,
+    owner?: string
+  ): { key: string; item: WhatsappGroupItem } | undefined => {
+    const ownerBucket = sanitizeWhatsappOwner(owner) || cleanDefaultOwner || "Sin asignar";
+
+    // 1. Direct match by ID (same owner or unified)
+    if (incomingId) {
+      const directKey = makeKey(incomingId, owner);
+      const direct = map.get(directKey);
+      if (direct) return { key: directKey, item: direct };
+    }
+
+    // 2. Fallback match by normalized group name within same bucket (handles manual_/dom_ <-> @g.us upgrades)
+    const incomingSynthetic = isSyntheticGroupId(incomingId);
+    for (const [k, existing] of map.entries()) {
+      if (!unify) {
+        const existingBucket = sanitizeWhatsappOwner(existing.owner) || cleanDefaultOwner || "Sin asignar";
+        if (existingBucket !== ownerBucket) continue;
+      }
+      if (normalizeGroupNameKey(existing.name) !== normalizedName) continue;
+      // Match when either side has a synthetic/missing ID (avoid colliding two genuinely distinct @g.us groups)
+      if (!incomingId || incomingSynthetic || isSyntheticGroupId(existing.id)) {
+        return { key: k, item: existing };
+      }
+    }
+
+    return undefined;
+  };
+
+  // Seed & self-heal existingList (strips legacy phone-JID owners and collapses duplicates)
+  for (const raw of existingList || []) {
+    if (!raw || !String(raw.name || "").trim()) continue;
+    const id = String(raw.id || "").trim();
+    if (!id) continue;
+    const name = String(raw.name).trim();
+    const cleanedOwner = sanitizeWhatsappOwner(raw.owner);
+    const cleaned: WhatsappGroupItem = {
+      ...raw,
+      id,
+      name,
+      owner: cleanedOwner,
+      inviteUrl: cleanInviteUrl(raw.inviteUrl),
+    };
+    const match = findExistingMatch(id, normalizeGroupNameKey(name), cleanedOwner);
+    if (match) {
+      const preferredId = !isSyntheticGroupId(id) ? id : match.item.id;
+      const mergedExisting: WhatsappGroupItem = {
+        ...match.item,
+        ...cleaned,
+        id: preferredId,
+        owner: cleanedOwner || match.item.owner,
+        domain: cleaned.domain || match.item.domain || detectGroupDomain(name),
+        inviteUrl: cleaned.inviteUrl || match.item.inviteUrl,
+        notes: cleaned.notes ?? match.item.notes,
+        linkedActivityId: cleaned.linkedActivityId || match.item.linkedActivityId,
+        linkedPageId: cleaned.linkedPageId || match.item.linkedPageId,
+        participantsCount: cleaned.participantsCount ?? match.item.participantsCount,
+        unreadCount: cleaned.unreadCount ?? match.item.unreadCount,
+      };
+      map.delete(match.key);
+      map.set(makeKey(mergedExisting.id, mergedExisting.owner), mergedExisting);
+    } else {
+      map.set(makeKey(id, cleanedOwner), cleaned);
+    }
+  }
+
+  let addedCount = 0;
+  let updatedCount = 0;
+  let unchangedCount = 0;
+
+  for (const item of incomingList || []) {
+    if (!item || !String(item.name || "").trim()) continue;
+    const name = String(item.name).trim();
+    const incomingId = String(item.id || "").trim();
+    const incomingOwner = sanitizeWhatsappOwner(item.owner);
+    const resolvedOwner = incomingOwner || cleanDefaultOwner;
+    const match = findExistingMatch(incomingId, normalizeGroupNameKey(name), resolvedOwner);
+    const prev = match?.item;
+
+    // Prefer real @g.us ID when upgrading from a synthetic manual_/dom_ entry
+    const finalId =
+      prev && !isSyntheticGroupId(prev.id)
+        ? prev.id
+        : incomingId ||
+          prev?.id ||
+          `group_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    const next: WhatsappGroupItem = {
+      ...prev,
+      ...item,
+      id: finalId,
+      name,
+      owner: incomingOwner || prev?.owner || (!prev ? cleanDefaultOwner : undefined),
+      domain: item.domain || detectGroupDomain(name) || prev?.domain,
+      inviteUrl: cleanInviteUrl(item.inviteUrl) || prev?.inviteUrl,
+      notes: item.notes ?? prev?.notes,
+      linkedActivityId: item.linkedActivityId || prev?.linkedActivityId,
+      linkedPageId: item.linkedPageId || prev?.linkedPageId,
+    };
+
+    for (const field of ["participantsCount", "unreadCount"] as const) {
+      if (item[field] === undefined) next[field] = prev?.[field];
+    }
+
+    const changed =
+      !prev ||
+      Object.keys(next).some(
+        (k) => k !== "lastSynced" && (next as unknown as Record<string, unknown>)[k] !== (prev as unknown as Record<string, unknown>)[k]
+      );
+
+    if (!prev) addedCount++;
+    else if (changed) updatedCount++;
+    else unchangedCount++;
+
+    if (match) {
+      map.delete(match.key);
+    }
+    const finalKey = makeKey(next.id, next.owner);
+    map.set(finalKey, changed ? { ...next, lastSynced: new Date().toISOString() } : prev!);
+  }
+
+  return {
+    groups: [...map.values()].sort((a, b) =>
+      a.name.localeCompare(b.name, "es", { sensitivity: "base" })
+    ),
+    addedCount,
+    updatedCount,
+    unchangedCount,
+  };
+}
+
+function foldAscii(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+const EXTRA_RAPIDOS_TOKENS: Record<string, string[]> = {
+  Neftali: ["neftali", "nneft", "neft"],
+  Karla: ["karla", "kkarl"],
+  Isaias: ["isaias", "iisai"],
+  Andrade: ["andrade", "aandr", "diego"],
+  Brian: ["brian", "bbria", "bryan"],
+  Genaro: ["genaro", "ggena", "ggggg"],
+  John: ["john", "jjohn"],
+  Sotelo: ["sotelo", "ssote", "eduardo", "rreedua", "eedua"],
+  Acalli: ["acalli", "aacal"],
+  Edwin: ["edwin", "eedwi"],
+};
+
+function getPersonMatchTokens(person: string): string[] {
+  const canonical = normalizePerson(person);
+  const aliases = PERSON_ALIASES[canonical] || [];
+  const extras = EXTRA_RAPIDOS_TOKENS[canonical] || [];
+  const set = new Set<string>();
+  for (const raw of [canonical, ...aliases, ...extras]) {
+    const folded = foldAscii(raw).trim();
+    if (folded.length >= 4) set.add(folded);
+  }
+  return Array.from(set);
+}
+
+const CLIENT_OR_ADMIN_GROUP_RE =
+  /(\[admin|zproy\b|\btzp\b|\bzzp\b|\bstzp\b|cotizacion|reporte semanal|referencias bancarias|prospectos|\b[a-z0-9-]+\.(?:com|mx|org|net|io|app|dev|webs)\b)/i;
+
+/**
+ * Scores how strongly a WhatsApp group matches a team member's personal
+ * "Los Rápidos" group (e.g. "|||||| NEFTALI |||||| RAPIDOS y FTF rrrrrr nneft").
+ * Returns 0 when the group does not belong to that person.
+ */
+export function scoreRapidosCandidate(person: string, group: WhatsappGroupItem): number {
+  const rawName = String(group?.name || "").trim();
+  if (!rawName) return 0;
+
+  const canonical = normalizePerson(person);
+  if (!canonical || canonical === "Sin asignar") return 0;
+
+  const folded = foldAscii(rawName);
+  const tokens = getPersonMatchTokens(canonical);
+
+  let matchedToken = false;
+  let matchedCanonicalWord = false;
+  const canonicalFolded = foldAscii(canonical);
+
+  for (const token of tokens) {
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const wordRe = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i");
+    if (wordRe.test(folded)) {
+      matchedToken = true;
+      if (token === canonicalFolded) matchedCanonicalWord = true;
+    }
+  }
+
+  if (!matchedToken) return 0;
+
+  // Exclude client/admin/project groups even when a teammate's tag appears at the end
+  if (CLIENT_OR_ADMIN_GROUP_RE.test(folded)) return 0;
+
+  let score = matchedCanonicalWord ? 30 : 20;
+  if (/^(?:\|{3,}|i{5,})/i.test(rawName)) score += 100;
+  if (/\brapidos?\b/i.test(folded)) score += 45;
+  if (/r{4,}|\brrr\b|rreedua/i.test(folded)) score += 35;
+  if (/\bftf\b/i.test(folded)) score += 25;
+  if (cleanInviteUrl(group.inviteUrl)) score += 5;
+
+  return score;
+}
+
+export const DEFAULT_RAPIDOS_INVITE_URLS: Record<string, string> = {
+  Acalli: "https://chat.whatsapp.com/ExkDSBYotkr3SsoAcQoeGs",
+  Karla: "https://chat.whatsapp.com/DibSTlWvF8WHo7FHVUocsh",
+  Andrade: "https://chat.whatsapp.com/BS2c6DgbzlZKdcnNTLGX0O",
+  Edwin: "https://chat.whatsapp.com/FDIxyF0RaYPG4BvkZ8L5Kg",
+  Neftali: "https://chat.whatsapp.com/EPyTcbICIWs1b5NeMv4ayv",
+  Genaro: "https://chat.whatsapp.com/EI5hi7VXf7bAW7hoDR3CDa",
+  Sotelo: "https://chat.whatsapp.com/DFcHqql4Nk6BHUBlpWsJpi",
+};
+
+/**
+ * Finds the best "Los Rápidos" WhatsApp group for a team member, respecting
+ * any user-pinned override first, then high-confidence directory matching,
+ * and enriching/falling back with known official invite links.
+ */
+export function findPersonRapidosGroup(
+  person: string,
+  groups: WhatsappGroupItem[],
+  pins?: Record<string, string>
+): WhatsappGroupItem | undefined {
+  const canonical = normalizePerson(person);
+  if (!canonical || canonical === "Sin asignar") return undefined;
+  const fallbackInvite = cleanInviteUrl(DEFAULT_RAPIDOS_INVITE_URLS[canonical]);
+  const list = Array.isArray(groups) ? groups : [];
+
+  const enrich = (group: WhatsappGroupItem): WhatsappGroupItem => {
+    if (cleanInviteUrl(group.inviteUrl) || !fallbackInvite) return group;
+    return { ...group, inviteUrl: fallbackInvite };
+  };
+
+  const pinnedId = pins?.[canonical];
+  if (pinnedId) {
+    const exact = list.find((g) => g.id === pinnedId);
+    if (exact) return exact;
+  }
+
+  let best: WhatsappGroupItem | undefined;
+  let bestScore = 59; // Minimum threshold: must look like a real Rápidos/FTF/pipe group
+  for (const g of list) {
+    const score = scoreRapidosCandidate(canonical, g);
+    if (score > bestScore) {
+      bestScore = score;
+      best = g;
+    }
+  }
+  if (best) return enrich(best);
+
+  if (fallbackInvite) {
+    return {
+      id: `rapidos_default_${canonical.toLowerCase()}`,
+      name: `Los Rápidos · ${canonical}`,
+      inviteUrl: fallbackInvite,
+      owner: canonical,
+    };
+  }
+  return undefined;
+}
+
+export function getRapidosGroupPins(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(RAPIDOS_PINS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, string>;
+    }
+  } catch {}
+  return {};
+}
+
+export function setRapidosGroupPin(person: string, groupId: string | null): Record<string, string> {
+  const canonical = normalizePerson(person);
+  const current = getRapidosGroupPins();
+  if (!canonical || canonical === "Sin asignar") return current;
+  const next = { ...current };
+  if (groupId) {
+    next[canonical] = groupId;
+  } else {
+    delete next[canonical];
+  }
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(RAPIDOS_PINS_STORAGE_KEY, JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent(WHATSAPP_GROUPS_UPDATED_EVENT));
+    } catch {}
+  }
+  return next;
 }
 
 export function getLocalWhatsappGroups(user?: string): WhatsappGroupItem[] {
@@ -110,59 +480,193 @@ export function saveLocalWhatsappGroups(groups: WhatsappGroupItem[], user?: stri
     if (!user || normalizePerson(user) === "Neftali" || normalizePerson(user) === "John") {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(groups));
     }
+    window.dispatchEvent(new CustomEvent(WHATSAPP_GROUPS_UPDATED_EVENT));
   } catch {}
 }
 
-export async function fetchRemoteWhatsappGroups(user?: string,options:{syncLocal?:boolean}={}): Promise<WhatsappGroupItem[]> {
+function classifyHttpError(status: number, serverMessage?: string): string {
+  if (serverMessage && serverMessage.trim()) return serverMessage.trim();
+  if (status === 401) return "Sesión expirada o sin autenticar. Inicia sesión en ANFETA para sincronizar.";
+  if (status === 403) return "No tienes permisos para modificar el catálogo de este usuario.";
+  if (status >= 500) return `El servidor de ANFETA devolvió un error (${status}). Intenta nuevamente.`;
+  return `Error al comunicar con ANFETA (HTTP ${status}).`;
+}
+
+export async function fetchRemoteWhatsappGroupsDetailed(
+  user?: string,
+  options: { all?: boolean; syncLocal?: boolean } = {}
+): Promise<WhatsappFetchResult> {
   const local = getLocalWhatsappGroups(user);
   const norm = normalizePerson(user);
+  const useAll = options.all !== false;
+
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return {
+      ok: false,
+      offline: true,
+      groups: local,
+      error: "Sin conexión a internet. Mostrando la copia local guardada.",
+      source: "local",
+    };
+  }
+
+  const endpoint = useAll
+    ? "/api/whatsapp-directory?all=1"
+    : `/api/whatsapp-directory?user=${encodeURIComponent(norm)}`;
 
   try {
-    // Shared directory across all team members
-    const res = await fetch(`/api/whatsapp-directory?all=1`, { cache: "no-store" });
-    if (!res.ok) return local;
-    const data = await res.json();
-    if (Array.isArray(data?.groups) && data.groups.length > 0) {
-      const merged = mergeWhatsappGroups(local, data.groups, norm);
-      saveLocalWhatsappGroups(merged.groups, user);
-      return merged.groups;
+    const res = await fetch(endpoint, { cache: "no-store" });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        groups: local,
+        error: classifyHttpError(res.status, data?.error),
+        source: "local",
+      };
     }
-    if (local.length > 0 && options.syncLocal!==false) {
-      // Sync local to remote in background
-      fetch("/api/whatsapp-directory", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ user: norm, groups: local }),
-      }).catch(() => {});
-      return local;
+
+    const remoteGroups: WhatsappGroupItem[] = Array.isArray(data?.groups) ? data.groups : [];
+    if (remoteGroups.length > 0) {
+      const merged = mergeWhatsappGroups(
+        useAll ? [] : local,
+        remoteGroups,
+        useAll ? undefined : norm,
+        { unifyByGroupId: useAll }
+      );
+      if (useAll) {
+        saveLocalWhatsappGroups(merged.groups);
+      } else {
+        saveLocalWhatsappGroups(merged.groups, user);
+      }
+      return {
+        ok: true,
+        groups: merged.groups,
+        lastSynced: data?.lastSynced || merged.groups[0]?.lastSynced,
+        error: data?.warning,
+        source: "remote",
+      };
     }
-  } catch {}
-  return local;
+
+    if (!useAll && local.length > 0 && options.syncLocal !== false) {
+      const pushRes = await persistWhatsappGroupsDetailed(local, norm);
+      return {
+        ok: pushRes.ok,
+        offline: pushRes.offline,
+        status: pushRes.status,
+        groups: pushRes.groups || local,
+        error: pushRes.error,
+        lastSynced: pushRes.lastSynced,
+        source: pushRes.ok ? "remote" : "local",
+      };
+    }
+
+    return {
+      ok: true,
+      groups: useAll ? [] : local,
+      lastSynced: data?.lastSynced,
+      source: "remote",
+    };
+  } catch {
+    return {
+      ok: false,
+      offline: true,
+      groups: local,
+      error: "Conexión perdida con el servidor de ANFETA. Mostrando copia local guardada.",
+      source: "local",
+    };
+  }
 }
 
-export async function persistWhatsappGroups(groups: WhatsappGroupItem[], user?: string): Promise<boolean> {
+export async function fetchRemoteWhatsappGroups(
+  user?: string,
+  options: { syncLocal?: boolean } = {}
+): Promise<WhatsappGroupItem[]> {
+  const result = await fetchRemoteWhatsappGroupsDetailed(user, {
+    all: true,
+    syncLocal: options.syncLocal,
+  });
+  return result.groups;
+}
+
+export async function persistWhatsappGroupsDetailed(
+  groups: WhatsappGroupItem[],
+  user?: string,
+  extra?: { removeGroupId?: string }
+): Promise<WhatsappPersistResult> {
   saveLocalWhatsappGroups(groups, user);
   const norm = normalizePerson(user);
+
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return {
+      ok: false,
+      offline: true,
+      error:
+        "Sin conexión a internet. Los cambios se guardaron en este navegador; sincroniza de nuevo cuando regrese la conexión.",
+    };
+  }
+
   try {
     const res = await fetch("/api/whatsapp-directory", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ user: norm, groups }),
+      body: JSON.stringify({
+        user: norm,
+        groups,
+        ...(extra?.removeGroupId ? { removeGroupId: extra.removeGroupId } : {}),
+      }),
     });
-    return res.ok;
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        error: classifyHttpError(res.status, data?.error),
+      };
+    }
+    return {
+      ok: true,
+      warning: data?.warning,
+      groups: Array.isArray(data?.groups) ? data.groups : groups,
+      addedCount: typeof data?.addedCount === "number" ? data.addedCount : undefined,
+      updatedCount: typeof data?.updatedCount === "number" ? data.updatedCount : undefined,
+      unchangedCount: typeof data?.unchangedCount === "number" ? data.unchangedCount : undefined,
+      lastSynced: data?.lastSynced,
+    };
   } catch {
-    return false;
+    return {
+      ok: false,
+      offline: true,
+      error:
+        "Conexión perdida al guardar en ANFETA. Los cambios quedaron en caché local; pulsa Reintentar cuando vuelva la red.",
+    };
   }
 }
 
-export async function fetchAllTeamWhatsappGroups(): Promise<{ groups: WhatsappGroupItem[]; total: number }> {
-  try {
-    const res = await fetch("/api/whatsapp-directory?all=1", { cache: "no-store" });
-    if (!res.ok) return { groups: [], total: 0 };
-    const data = await res.json();
-    if (Array.isArray(data?.groups)) {
-      return { groups: data.groups, total: data.groups.length };
-    }
-  } catch {}
-  return { groups: [], total: 0 };
+export async function persistWhatsappGroups(
+  groups: WhatsappGroupItem[],
+  user?: string
+): Promise<boolean> {
+  const res = await persistWhatsappGroupsDetailed(groups, user);
+  return res.ok;
+}
+
+export async function fetchAllTeamWhatsappGroups(): Promise<{
+  groups: WhatsappGroupItem[];
+  total: number;
+  ok: boolean;
+  error?: string;
+  offline?: boolean;
+  status?: number;
+}> {
+  const res = await fetchRemoteWhatsappGroupsDetailed(undefined, { all: true });
+  return {
+    groups: res.groups,
+    total: res.groups.length,
+    ok: res.ok,
+    error: res.error,
+    offline: res.offline,
+    status: res.status,
+  };
 }

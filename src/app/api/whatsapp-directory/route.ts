@@ -101,7 +101,7 @@ function readAllStoredGroups(): { groups: WhatsappGroupItem[]; byUser: Record<st
   } catch {}
 
   // Merge items so duplicates across files are consolidated (preserving best links)
-  const merged = mergeWhatsappGroups([], allGroups);
+  const merged = mergeWhatsappGroups([], allGroups, undefined, { unifyByGroupId: true });
   return { groups: merged.groups, byUser };
 }
 
@@ -131,7 +131,7 @@ function writeStoredGroups(groups: WhatsappGroupItem[], user?: string, lastSynce
     // Always mirror and consolidate into global shared DIRECTORY_FILE for the whole team
     try {
       const existing = readStoredGroups();
-      const consolidated = mergeWhatsappGroups(existing.groups, groups);
+      const consolidated = mergeWhatsappGroups(existing.groups, groups, undefined, { unifyByGroupId: true });
       fs.writeFileSync(DIRECTORY_FILE, JSON.stringify({ groups: consolidated.groups, lastSynced }, null, 2), "utf-8");
     } catch {}
   } catch (err) {
@@ -139,8 +139,13 @@ function writeStoredGroups(groups: WhatsappGroupItem[], user?: string, lastSynce
   }
 }
 
-async function backupToSupabase(groups: WhatsappGroupItem[], lastSynced: string, ownerName: string): Promise<void> {
-  if (!supabaseConfigured()) return;
+async function backupToSupabase(
+  groups: WhatsappGroupItem[],
+  lastSynced: string,
+  ownerName: string,
+  removeGroupId?: string
+): Promise<{ ok: boolean; warning?: string }> {
+  if (!supabaseConfigured()) return { ok: true };
   try {
     const admin = supabaseAdmin();
     // Try to ensure account row exists in whatsapp_accounts (silently ignore if check constraint)
@@ -151,26 +156,48 @@ async function backupToSupabase(groups: WhatsappGroupItem[], lastSynced: string,
       );
     } catch {}
 
-    const rows = groups
-      .filter((g) => g.id && (g.id.includes("@g.us") || /^[0-9]+(-[0-9]+)?@g\.us$/.test(g.id)))
-      .map((g) => ({
+    if (removeGroupId) {
+      const { error: delErr } = await admin
+        .from("whatsapp_groups")
+        .delete()
+        .eq("owner", ownerName)
+        .eq("group_id", removeGroupId);
+      if (delErr) {
+        console.warn("[whatsapp-directory] Supabase delete warning:", delErr.message);
+        return { ok: false, warning: `No se pudo eliminar en Supabase: ${delErr.message}` };
+      }
+    }
+
+    const dedupMap = new Map<string, { owner: string; group_id: string; name: string; access_url: string | null; last_seen_at: string }>();
+    for (const g of groups) {
+      if (!g.id || !(g.id.includes("@g.us") || /^[0-9]+(-[0-9]+)?@g\.us$/.test(g.id))) continue;
+      dedupMap.set(g.id, {
         owner: ownerName,
         group_id: g.id,
         name: g.name.slice(0, 1024),
         access_url: g.inviteUrl || null,
         last_seen_at: g.lastSynced || lastSynced,
-      }));
+      });
+    }
+    const rows = Array.from(dedupMap.values());
 
     if (rows.length > 0) {
-      await admin.from("whatsapp_groups").upsert(rows, { onConflict: "owner,group_id" });
+      const { error } = await admin.from("whatsapp_groups").upsert(rows, { onConflict: "owner,group_id" });
+      if (error) {
+        console.warn("[whatsapp-directory] Supabase upsert warning:", error.message);
+        return { ok: false, warning: `Guardado local OK, pero falló el respaldo en Supabase: ${error.message}` };
+      }
     }
+    return { ok: true };
   } catch (err) {
-    console.warn("[whatsapp-directory] Supabase backup notice:", err);
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn("[whatsapp-directory] Supabase backup notice:", message);
+    return { ok: false, warning: `Guardado local OK, pero falló la conexión con Supabase: ${message}` };
   }
 }
 
-async function fetchFromSupabase(ownerName?: string): Promise<WhatsappGroupItem[]> {
-  if (!supabaseConfigured()) return [];
+async function fetchFromSupabase(ownerName?: string): Promise<{ groups: WhatsappGroupItem[]; warning?: string }> {
+  if (!supabaseConfigured()) return { groups: [] };
   try {
     const admin = supabaseAdmin();
     let query = admin.from("whatsapp_groups").select("owner, group_id, name, access_url, last_seen_at");
@@ -178,18 +205,27 @@ async function fetchFromSupabase(ownerName?: string): Promise<WhatsappGroupItem[
       query = query.eq("owner", ownerName);
     }
     const { data, error } = await query;
-    if (!error && Array.isArray(data) && data.length > 0) {
-      return data.map((d: any) => ({
-        id: d.group_id,
-        name: d.name,
-        domain: detectGroupDomain(d.name),
-        inviteUrl: cleanInviteUrl(d.access_url),
-        owner: d.owner || ownerName,
-        lastSynced: d.last_seen_at,
-      }));
+    if (error) {
+      console.warn("[whatsapp-directory] Supabase read warning:", error.message);
+      return { groups: [], warning: `No se pudo consultar Supabase: ${error.message}` };
     }
-  } catch {}
-  return [];
+    if (Array.isArray(data) && data.length > 0) {
+      return {
+        groups: data.map((d: any) => ({
+          id: d.group_id,
+          name: d.name,
+          domain: detectGroupDomain(d.name),
+          inviteUrl: cleanInviteUrl(d.access_url),
+          owner: d.owner || ownerName,
+          lastSynced: d.last_seen_at,
+        })),
+      };
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { groups: [], warning: `Error de red consultando Supabase: ${message}` };
+  }
+  return { groups: [] };
 }
 
 export async function GET(req: NextRequest) {
@@ -200,11 +236,13 @@ export async function GET(req: NextRequest) {
   if (isAll) {
     const localAll = readAllStoredGroups();
     let finalGroups = localAll.groups;
+    let warning: string | undefined;
 
     if (supabaseConfigured()) {
       const remoteAll = await fetchFromSupabase("__all__");
-      if (remoteAll.length > 0) {
-        const merged = mergeWhatsappGroups(finalGroups, remoteAll);
+      if (remoteAll.warning) warning = remoteAll.warning;
+      if (remoteAll.groups.length > 0) {
+        const merged = mergeWhatsappGroups(finalGroups, remoteAll.groups, undefined, { unifyByGroupId: true });
         finalGroups = merged.groups;
       }
     }
@@ -215,6 +253,7 @@ export async function GET(req: NextRequest) {
         total: finalGroups.length,
         isAll: true,
         byUser: localAll.byUser,
+        ...(warning ? { warning } : {}),
       },
       {
         headers: {
@@ -227,12 +266,20 @@ export async function GET(req: NextRequest) {
 
   const normUser = normalizePerson(userParam || sessionActor(req) || "Neftali");
   let data = readStoredGroups(normUser);
+  let warning: string | undefined;
 
-  if (data.groups.length === 0 && supabaseConfigured()) {
+  if (supabaseConfigured()) {
     const remote = await fetchFromSupabase(normUser);
-    if (remote.length > 0) {
-      data = { groups: remote, lastSynced: remote[0]?.lastSynced };
-      writeStoredGroups(remote, normUser, data.lastSynced);
+    if (remote.warning) warning = remote.warning;
+    if (remote.groups.length > 0) {
+      const merged = mergeWhatsappGroups(data.groups, remote.groups, normUser);
+      data = {
+        groups: merged.groups,
+        lastSynced: remote.groups[0]?.lastSynced || data.lastSynced,
+      };
+      if (merged.addedCount > 0 || merged.updatedCount > 0) {
+        writeStoredGroups(merged.groups, normUser, data.lastSynced);
+      }
     }
   }
 
@@ -242,6 +289,7 @@ export async function GET(req: NextRequest) {
       owner: normUser,
       lastSynced: data.lastSynced,
       total: data.groups.length,
+      ...(warning ? { warning } : {}),
     },
     {
       headers: {
@@ -253,22 +301,26 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  try{await requireActor(req);assertSameOrigin(req);}catch{return NextResponse.json({error:"Inicia sesión para actualizar grupos desde ANFETA."},{status:401});}
+  let actor: string;
+  try{actor=await requireActor(req);assertSameOrigin(req);}catch{return NextResponse.json({error:"Inicia sesión para actualizar grupos desde ANFETA."},{status:401});}
   try {
     const body = await req.json();
     const incoming: any[] = Array.isArray(body?.groups) ? body.groups : Array.isArray(body) ? body : [];
-    const userParam = body?.user || req.nextUrl.searchParams.get("user") || sessionActor(req) || "Neftali";
-    const actor=await requireActor(req);assertSameOrigin(req);
+    const removeGroupId = typeof body?.removeGroupId === "string" ? body.removeGroupId.trim() : undefined;
+    const userParam = body?.user || req.nextUrl.searchParams.get("user") || actor || "Neftali";
     const normUser = normalizePerson(userParam);
     if(!PERSON_ALIASES[normUser])return NextResponse.json({error:'Selecciona una persona del equipo.'},{status:400});
     if(normUser!==normalizePerson(actor)&&!["John","Neftali"].includes(normalizePerson(actor)))return NextResponse.json({error:"No puedes modificar el directorio de otra persona."},{status:403});
 
     const current = readStoredGroups(normUser);
-    const mergeResult = mergeWhatsappGroups(current.groups, incoming, normUser);
+    const baseGroups = removeGroupId
+      ? current.groups.filter((g) => g.id !== removeGroupId)
+      : current.groups;
+    const mergeResult = mergeWhatsappGroups(baseGroups, incoming, normUser);
     const now = new Date().toISOString();
 
     writeStoredGroups(mergeResult.groups, normUser, now);
-    await backupToSupabase(mergeResult.groups, now, normUser);
+    const backup = await backupToSupabase(mergeResult.groups, now, normUser, removeGroupId);
 
     return NextResponse.json(
       {
@@ -280,6 +332,7 @@ export async function POST(req: NextRequest) {
         lastSynced: now,
         owner: normUser,
         groups: mergeResult.groups,
+        ...(backup.warning ? { warning: backup.warning } : {}),
       },
       {
         headers: getCorsHeaders(),

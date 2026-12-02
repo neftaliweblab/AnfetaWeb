@@ -2,7 +2,18 @@ const assert=require('assert/strict'),path=require('path'),fs=require('fs'),Modu
 const root=path.resolve(__dirname,'..'),resolve=Module._resolveFilename;
 Module._resolveFilename=function(name,parent,...rest){if(name.startsWith('@/'))name=path.join(root,'src',name.slice(2));return resolve.call(this,name,parent,...rest);};
 Module._extensions['.ts']=(m,p)=>m._compile(ts.transpileModule(fs.readFileSync(p,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,p);
-const {detectGroupDomain,cleanInviteUrl,mergeWhatsappGroups,getWhatsappStorageKey}=require('../src/lib/whatsappDirectory.ts');
+const {
+  detectGroupDomain,
+  cleanInviteUrl,
+  mergeWhatsappGroups,
+  getWhatsappStorageKey,
+  sanitizeWhatsappOwner,
+  findPersonRapidosGroup,
+  scoreRapidosCandidate,
+  DEFAULT_RAPIDOS_INVITE_URLS,
+  fetchRemoteWhatsappGroupsDetailed,
+  persistWhatsappGroupsDetailed,
+} = require('../src/lib/whatsappDirectory.ts');
 // Test 1: detectGroupDomain
 assert.equal(detectGroupDomain("Apartallante - Web & Ads"), "Apartallante");
 assert.equal(detectGroupDomain("constructora.mx - Avances de Obra"), "constructora.mx");
@@ -84,6 +95,140 @@ assert.equal(getWhatsappStorageKey("nneft"), "anfeta_whatsapp_groups_v1:Neftali"
 assert.equal(getWhatsappStorageKey("Karla"), "anfeta_whatsapp_groups_v1:Karla");
 assert.equal(getWhatsappStorageKey("kkarl"), "anfeta_whatsapp_groups_v1:Karla");
 assert.equal(getWhatsappStorageKey("John"), "anfeta_whatsapp_groups_v1:John");
+assert.equal(getWhatsappStorageKey("Edwin"), "anfeta_whatsapp_groups_v1:Edwin");
 assert.equal(getWhatsappStorageKey(undefined), "anfeta_whatsapp_groups_v1");
 
-console.log("OK: WhatsApp Directory - Detección de dominios, validación de enlaces, merge incremental, aislamiento multi-usuario y almacenamiento de catálogo con metadatos verificados.");
+// Test 6: Phone JID owner stripping & zero duplication across repeated syncs
+assert.equal(sanitizeWhatsappOwner("5218112345678@c.us"), undefined);
+assert.equal(sanitizeWhatsappOwner("987654321@lid"), undefined);
+assert.equal(sanitizeWhatsappOwner("120363426544992996@g.us"), undefined);
+assert.equal(sanitizeWhatsappOwner("+528112345678"), undefined);
+assert.equal(sanitizeWhatsappOwner("nneft"), "Neftali");
+assert.equal(sanitizeWhatsappOwner("eedwi"), "Edwin");
+
+const withJidOwner = [
+  { id: "120363426544992996@g.us", name: "NEFTALI RAPIDOS", owner: "5218110000000@c.us" },
+];
+const cleanServerCopy = [
+  { id: "120363426544992996@g.us", name: "NEFTALI RAPIDOS", owner: "Neftali", inviteUrl: "https://chat.whatsapp.com/Neft123" },
+];
+const noDupJid = mergeWhatsappGroups(withJidOwner, cleanServerCopy, "Neftali");
+assert.equal(noDupJid.groups.length, 1, "Phone JID owner must NOT duplicate against canonical owner");
+assert.equal(noDupJid.groups[0].owner, "Neftali");
+assert.equal(noDupJid.groups[0].inviteUrl, "https://chat.whatsapp.com/Neft123");
+
+// Test 7: Synthetic manual_/dom_ ID upgrades cleanly to @g.us without duplicating
+const manualExisting = [
+  { id: "manual_1700000000", name: "Apartallante - Web & Ads", inviteUrl: "https://chat.whatsapp.com/ManualLink", notes: "Cliente VIP", owner: "Neftali" },
+];
+const realIncoming = [
+  { id: "120363999999999999@g.us", name: "Apartallante - Web & Ads", participantsCount: 8 },
+];
+const upgraded = mergeWhatsappGroups(manualExisting, realIncoming, "Neftali");
+assert.equal(upgraded.groups.length, 1, "Manual entry should upgrade to @g.us without duplicating");
+assert.equal(upgraded.groups[0].id, "120363999999999999@g.us");
+assert.equal(upgraded.groups[0].inviteUrl, "https://chat.whatsapp.com/ManualLink");
+assert.equal(upgraded.groups[0].notes, "Cliente VIP");
+
+// Incoming dom_ entry should NOT duplicate existing @g.us group
+const domIncoming = [{ id: "dom_apartallante_-_web_&_ads", name: "Apartallante - Web & Ads" }];
+const noDupDom = mergeWhatsappGroups(upgraded.groups, domIncoming, "Neftali");
+assert.equal(noDupDom.groups.length, 1);
+assert.equal(noDupDom.groups[0].id, "120363999999999999@g.us");
+
+// Test 8: Unified team catalog (unifyByGroupId: true) collapses same @g.us synced by multiple users
+const karlaList = [
+  { id: "120363426544992996@g.us", name: "Cliente Compartido", owner: "Karla" },
+];
+const neftaliList = [
+  { id: "120363426544992996@g.us", name: "Cliente Compartido", owner: "Neftali", inviteUrl: "https://chat.whatsapp.com/Shared123" },
+];
+const unified = mergeWhatsappGroups(karlaList, neftaliList, undefined, { unifyByGroupId: true });
+assert.equal(unified.groups.length, 1, "Unified team view must not duplicate shared @g.us groups");
+assert.equal(unified.groups[0].inviteUrl, "https://chat.whatsapp.com/Shared123");
+
+// Test 9: "Los Rápidos" matching against real Weblab group names + client/admin distractors
+const realCatalog = [
+  { id: "120363425219597530@g.us", name: "||||||||||||||||| EDWIN 13-Junio |||||||||||||||||||||||||||||| RAPIDOS y FTF rrrrrrrrrr eedwi" },
+  { id: "120363406268621630@g.us", name: "Edwin rapidos y actualizar 3.0 eedwi ccale nnoti aacti rrrrrrrrrrrrrrrr" },
+  { id: "120363241902033021@g.us", name: "||||||||||||||||||||||| Andrade Rapidos rrrrrrrrrrrrr" },
+  { id: "120363426544992996@g.us", name: "||||||||||||||||||||||||| NEFTALI ||||||||||||||||||||||||||||| RAPIDOS y FTF rrrrrrrrrr nneft nnnn" },
+  { id: "120363020837582319@g.us", name: "||||||||||||||||||||||||||| GENARO gggggggggggg |||| y FTF y Calendario rrrrrrrrrrrrrrrr" },
+  { id: "120363406995204611@g.us", name: "|||||||||||||||||||||||||||| ACALLI  |||||||||||||||||||||||||||| FTF rrrrrrr" },
+  { id: "120363407889924109@g.us", name: "||||||||||||||||||||||||||||||| SOTELO 20 JUNIO ||||||||||||||||||||| rreedua" },
+  { id: "120363420681422920@g.us", name: "||||||||||||||||||||||||||||||||||||| KARLA |||||||||||||||| y FTF rrrrrrrrrrrrrrrr kkarl" },
+  { id: "120363421653919042@g.us", name: "|||||||||||||||||||||||||||||||||||||||| BRIAN |||||||||||||||| RAPIDOS FTF rrrrrrrrr bbria" },
+  { id: "120363410141045810@g.us", name: "||||||||||||||||||||||||||||||||||||||||||| ISAIAS ||||||||||||| RAPIDOS rrrrrrrrrrrrr iisai" },
+  // Distractors that must NOT be matched as personal Los Rápidos
+  { id: "120363425545438601@g.us", name: "[ADMIN] WOW + JOHN    aadmi wwow ffact zCobr" },
+  { id: "120363426631694301@g.us", name: "John y Abraham" },
+  { id: "120363041677530544@g.us", name: "REFERENCIAS BANCARIAS                            rrefe bbanc wwebw - john aacti fftfft rrrrrrrr" },
+  { id: "120363409195870375@g.us", name: "|||||||||||||||||||||||||||||||-REPORTE SEMANAL |||||||||||||||||||||||| y FTF rrrrrrrrr" },
+  { id: "120363407500706064@g.us", name: "----------------zPROY fortelite.com aabri wwebs ffort aabri E01F01 KarlaMata bbria eedwi" },
+  { id: "120363039277166549@g.us", name: "📝 Karla Hernandez" },
+];
+
+assert.equal(findPersonRapidosGroup("Edwin", realCatalog)?.id, "120363425219597530@g.us");
+assert.equal(findPersonRapidosGroup("Edwin", realCatalog)?.inviteUrl, DEFAULT_RAPIDOS_INVITE_URLS.Edwin);
+assert.equal(findPersonRapidosGroup("Andrade", realCatalog)?.id, "120363241902033021@g.us");
+assert.equal(findPersonRapidosGroup("Andrade", realCatalog)?.inviteUrl, DEFAULT_RAPIDOS_INVITE_URLS.Andrade);
+assert.equal(findPersonRapidosGroup("Neftali", realCatalog)?.id, "120363426544992996@g.us");
+assert.equal(findPersonRapidosGroup("Neftali", realCatalog)?.inviteUrl, DEFAULT_RAPIDOS_INVITE_URLS.Neftali);
+assert.equal(findPersonRapidosGroup("Genaro", realCatalog)?.id, "120363020837582319@g.us");
+assert.equal(findPersonRapidosGroup("Genaro", realCatalog)?.inviteUrl, DEFAULT_RAPIDOS_INVITE_URLS.Genaro);
+assert.equal(findPersonRapidosGroup("Acalli", realCatalog)?.id, "120363406995204611@g.us");
+assert.equal(findPersonRapidosGroup("Acalli", realCatalog)?.inviteUrl, DEFAULT_RAPIDOS_INVITE_URLS.Acalli);
+assert.equal(findPersonRapidosGroup("Sotelo", realCatalog)?.id, "120363407889924109@g.us");
+assert.equal(findPersonRapidosGroup("Sotelo", realCatalog)?.inviteUrl, DEFAULT_RAPIDOS_INVITE_URLS.Sotelo);
+assert.equal(findPersonRapidosGroup("Karla", realCatalog)?.id, "120363420681422920@g.us");
+assert.equal(findPersonRapidosGroup("Karla", realCatalog)?.inviteUrl, DEFAULT_RAPIDOS_INVITE_URLS.Karla);
+assert.equal(findPersonRapidosGroup("Brian", realCatalog)?.id, "120363421653919042@g.us");
+assert.equal(findPersonRapidosGroup("Isaias", realCatalog)?.id, "120363410141045810@g.us");
+assert.equal(findPersonRapidosGroup("John", realCatalog), undefined, "Distractor John groups must not false-positive");
+assert.equal(scoreRapidosCandidate("Karla", { id: "x@g.us", name: "[ADMIN+PR] PORKYHEAD WL kkarl" }), 0);
+
+// Instant fallback invite URLs work even before directory sync finishes
+for (const [person, expectedUrl] of Object.entries(DEFAULT_RAPIDOS_INVITE_URLS)) {
+  const fallback = findPersonRapidosGroup(person, []);
+  assert.equal(fallback?.inviteUrl, expectedUrl, `Fallback Los Rápidos URL missing for ${person}`);
+}
+
+// Manual pin override must take precedence (e.g. John pinning a custom group)
+const pinnedJohn = findPersonRapidosGroup("John", realCatalog, { John: "120363426631694301@g.us" });
+assert.equal(pinnedJohn?.id, "120363426631694301@g.us");
+
+// Test 10: Error & offline detection on remote fetch/persist
+(async () => {
+  const originalFetch = global.fetch;
+  try {
+    // 10a. Network error -> offline=true + clear error message
+    global.fetch = async () => { throw new TypeError("Failed to fetch"); };
+    const netErr = await fetchRemoteWhatsappGroupsDetailed("Neftali", { all: true });
+    assert.equal(netErr.ok, false);
+    assert.equal(netErr.offline, true);
+    assert.ok(netErr.error && netErr.error.toLowerCase().includes("conex"));
+
+    const persistNetErr = await persistWhatsappGroupsDetailed([], "Neftali");
+    assert.equal(persistNetErr.ok, false);
+    assert.equal(persistNetErr.offline, true);
+    assert.ok(persistNetErr.error && persistNetErr.error.toLowerCase().includes("conex"));
+
+    // 10b. HTTP 401 -> ok=false + status=401 + server error message
+    global.fetch = async () => ({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: "Inicia sesión para actualizar grupos desde ANFETA." }),
+    });
+    const authErr = await persistWhatsappGroupsDetailed([], "Neftali");
+    assert.equal(authErr.ok, false);
+    assert.equal(authErr.status, 401);
+    assert.equal(authErr.error, "Inicia sesión para actualizar grupos desde ANFETA.");
+
+    console.log("OK: WhatsApp Directory - Dominios, enlaces, deduplicación sin JIDs/duplicados, matching Los Rápidos (9/9 + pines) y manejo de errores/offline verificados.");
+  } finally {
+    global.fetch = originalFetch;
+  }
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

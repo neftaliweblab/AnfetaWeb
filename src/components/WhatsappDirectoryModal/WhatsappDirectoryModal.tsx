@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   Search,
   ExternalLink,
@@ -22,17 +22,21 @@ import {
   HelpCircle,
   BookOpen,
   ChevronDown,
+  WifiOff,
+  Pin,
 } from "lucide-react";
 import {
   WhatsappGroupItem,
   getLocalWhatsappGroups,
   saveLocalWhatsappGroups,
-  fetchRemoteWhatsappGroups,
-  persistWhatsappGroups,
-  fetchAllTeamWhatsappGroups,
+  fetchRemoteWhatsappGroupsDetailed,
+  persistWhatsappGroupsDetailed,
   detectGroupDomain,
   cleanInviteUrl,
   mergeWhatsappGroups,
+  findPersonRapidosGroup,
+  getRapidosGroupPins,
+  setRapidosGroupPin,
 } from "@/lib/whatsappDirectory";
 import {
   normalizePerson,
@@ -109,7 +113,7 @@ export const SYNC_EXTRACTOR_SCRIPT = `(async()=>{
         } catch {}
       }
 
-      // 3. Cruzar datos de chats y resolver enlaces
+      // 3. Cruzar datos de chats y metadatos (incluyendo grupos no hidratados en chat)
       try {
         const tx = db.transaction('chat', 'readonly');
         const store = tx.objectStore('chat');
@@ -117,6 +121,25 @@ export const SYNC_EXTRACTOR_SCRIPT = `(async()=>{
         chatReq.onsuccess = async () => {
           const rows = chatReq.result || [];
           const groups = [];
+          const seenIds = new Set();
+
+          const resolveInviteUrl = (id, rawId, c, meta) => {
+            let inviteUrl = undefined;
+            const rawCode = meta?.inviteCode || meta?.groupMetadata?.inviteCode || meta?.invite || c?.inviteCode;
+            if (rawCode && typeof rawCode === 'string') {
+              inviteUrl = 'https://chat.whatsapp.com/' + rawCode.replace(/^https:\\/\\/chat\\.whatsapp\\.com\\//i, '');
+            }
+            if (!inviteUrl) {
+              inviteUrl = findInviteLink(meta?.desc) || findInviteLink(meta?.description) || findInviteLink(c?.desc);
+            }
+            if (!inviteUrl) {
+              inviteUrl = messageLinksMap.get(id) || messageLinksMap.get(rawId?._serialized);
+            }
+            if (!inviteUrl && meta) {
+              inviteUrl = findInviteLink(meta);
+            }
+            return inviteUrl;
+          };
 
           for (const c of rows) {
             const rawId = c.id;
@@ -124,40 +147,51 @@ export const SYNC_EXTRACTOR_SCRIPT = `(async()=>{
             const isGroup = c.isGroup === true || id.endsWith('@g.us') || id.includes('@g.us');
             if (!isGroup) continue;
 
-            const name = String(c.formattedTitle || c.name || c.contact?.name || '').trim();
+            const bareId = id.replace(/@g\\.us$/i, '');
+            const meta =
+              metadataMap.get(id) ||
+              metadataMap.get(rawId?._serialized) ||
+              metadataMap.get(rawId?.user) ||
+              metadataMap.get(bareId);
+
+            const name = String(
+              c.formattedTitle ||
+              c.name ||
+              c.subject ||
+              c.contact?.name ||
+              c.contact?.formattedName ||
+              meta?.subject ||
+              meta?.name ||
+              ''
+            ).trim();
             if (!name) continue;
 
-            const meta = metadataMap.get(id) || metadataMap.get(rawId?._serialized) || metadataMap.get(rawId?.user);
-
-            // A) Código directo
-            let inviteUrl = undefined;
-            const rawCode = meta?.inviteCode || meta?.groupMetadata?.inviteCode || meta?.invite || c?.inviteCode;
-            if (rawCode && typeof rawCode === 'string') {
-              inviteUrl = 'https://chat.whatsapp.com/' + rawCode.replace(/^https:\\/\\/chat\\.whatsapp\\.com\\//i, '');
-            }
-
-            // B) Enlace en descripción profunda
-            if (!inviteUrl) {
-              inviteUrl = findInviteLink(meta?.desc) || findInviteLink(meta?.description) || findInviteLink(c?.desc);
-            }
-
-            // C) Enlace compartido en mensajes
-            if (!inviteUrl) {
-              inviteUrl = messageLinksMap.get(id) || messageLinksMap.get(rawId?._serialized);
-            }
-
-            // D) Inspección del objeto meta completo
-            if (!inviteUrl && meta) {
-              inviteUrl = findInviteLink(meta);
-            }
+            const finalId = id || ('group_' + Math.random().toString(36).slice(2, 8) + '@g.us');
+            if (seenIds.has(finalId)) continue;
+            seenIds.add(finalId);
 
             groups.push({
-              id: id || ('group_' + Math.random().toString(36).slice(2, 8) + '@g.us'),
+              id: finalId,
               name,
-              inviteUrl,
+              inviteUrl: resolveInviteUrl(id, rawId, c, meta),
               participantsCount: Array.isArray(meta?.participants) ? meta.participants.length : undefined,
-              owner: meta?.owner ? String(meta.owner?._serialized || meta.owner) : undefined,
               unreadCount: typeof c.unreadCount === 'number' ? c.unreadCount : 0,
+              lastSynced: new Date().toISOString()
+            });
+          }
+
+          // 4. Agregar grupos presentes en group-metadata que no hayan aparecido en chat
+          for (const [mid, meta] of metadataMap.entries()) {
+            if (!mid || !mid.includes('@g.us') || seenIds.has(mid)) continue;
+            const name = String(meta?.subject || meta?.name || '').trim();
+            if (!name) continue;
+            seenIds.add(mid);
+            groups.push({
+              id: mid,
+              name,
+              inviteUrl: resolveInviteUrl(mid, meta?.id, null, meta),
+              participantsCount: Array.isArray(meta?.participants) ? meta.participants.length : undefined,
+              unreadCount: 0,
               lastSynced: new Date().toISOString()
             });
           }
@@ -176,11 +210,12 @@ export const SYNC_EXTRACTOR_SCRIPT = `(async()=>{
             setTimeout(() => a.remove(), 1000);
           } catch {}
 
-          // 2. Tarjeta flotante en WhatsApp Web
+          // 2. Tarjeta flotante visible en WhatsApp Web
           const oldBox = document.getElementById('anfeta-sync-overlay');
           if (oldBox) oldBox.remove();
           const overlay = document.createElement('div');
           overlay.id = 'anfeta-sync-overlay';
+          overlay.style.cssText = 'position:fixed;top:24px;right:24px;z-index:999999;background:#111B21;border:2px solid #00A884;border-radius:12px;padding:16px;width:320px;box-shadow:0 12px 32px rgba(0,0,0,0.65);font-family:system-ui,-apple-system,sans-serif;color:#E9EDEF;';
           overlay.innerHTML =
             '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">' +
             '<b style="color:#00A884;font-size:15px;">✅ ¡' + groups.length + ' grupos extraídos!</b>' +
@@ -233,6 +268,7 @@ const TEAM_MEMBERS = [
   "John",
   "Sotelo",
   "Acalli",
+  "Edwin",
 ];
 
 interface WhatsappDirectoryModalProps {
@@ -240,6 +276,8 @@ interface WhatsappDirectoryModalProps {
   onClose: () => void;
   initialQuery?: string;
   currentUser?: string;
+  /** Optional teammate name when opened from a Calendar column header to pin/inspect their "Los Rápidos" group */
+  pinForPerson?: string;
 }
 
 export function WhatsappDirectoryModal({
@@ -247,14 +285,26 @@ export function WhatsappDirectoryModal({
   onClose,
   initialQuery = "",
   currentUser,
+  pinForPerson,
 }: WhatsappDirectoryModalProps) {
   const normalizedCurrent = useMemo(() => normalizePerson(currentUser || "Neftali"), [currentUser]);
   const [selectedUser, setSelectedUser] = useState<string>(normalizedCurrent);
-  const [viewMode, setViewMode] = useState<"user" | "all">("user");
+  const [viewMode, setViewMode] = useState<"user" | "all">("all");
   const [userSelectorOpen, setUserSelectorOpen] = useState(false);
 
   const [groups, setGroups] = useState<WhatsappGroupItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator === "undefined" ? true : navigator.onLine !== false
+  );
+  const [syncError, setSyncError] = useState<{
+    message: string;
+    offline?: boolean;
+    status?: number;
+  } | null>(null);
+  const [syncWarning, setSyncWarning] = useState<string | null>(null);
+  const [rapidosPins, setRapidosPins] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [filterType, setFilterType] = useState<"all" | "with_link" | "without_link">("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -273,12 +323,98 @@ export function WhatsappDirectoryModal({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const userSelectorRef = useRef<HTMLDivElement>(null);
 
-  // Sync selected user when currentUser changes
+  const loadDirectory = useCallback(
+    async (opts?: { showFeedback?: boolean }) => {
+      const targetUser = viewMode === "all" ? undefined : selectedUser;
+      const local = getLocalWhatsappGroups(targetUser);
+      if (local.length > 0) {
+        setGroups(local);
+      }
+
+      if (opts?.showFeedback) {
+        setSyncing(true);
+      } else {
+        setLoading(true);
+      }
+      setSyncError(null);
+      setSyncWarning(null);
+
+      const res = await fetchRemoteWhatsappGroupsDetailed(targetUser, {
+        all: viewMode === "all",
+      });
+
+      setGroups(res.groups);
+      setLoading(false);
+      setSyncing(false);
+
+      if (!res.ok) {
+        setSyncError({
+          message: res.error || "No se pudo sincronizar con ANFETA.",
+          offline: res.offline,
+          status: res.status,
+        });
+      } else {
+        if (res.error) setSyncWarning(res.error);
+        if (opts?.showFeedback) {
+          playCopyChime?.();
+          setStatusMessage(
+            `Sincronización verificada: ${res.groups.length} grupos (${
+              viewMode === "all" ? "Todo el equipo" : selectedUser
+            }). Sin duplicados.`
+          );
+          setTimeout(() => setStatusMessage(null), 4000);
+        }
+      }
+    },
+    [viewMode, selectedUser]
+  );
+
+  // Track live browser online/offline connection status
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleOnline = () => {
+      setIsOnline(true);
+      setSyncError((prev) => (prev?.offline ? null : prev));
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      setSyncError({
+        message: "Conexión perdida. Sin acceso a internet o al servidor de ANFETA.",
+        offline: true,
+      });
+    };
+    setIsOnline(navigator.onLine !== false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  // Listen for live sync events sent from the ANFETA Chrome extension bridge
+  useEffect(() => {
+    if (!isOpen || typeof window === "undefined") return;
+    const handleBridgeMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type === "ANFETA_WHATSAPP_GROUPS_SYNCED") {
+        void loadDirectory({ showFeedback: true });
+      }
+    };
+    window.addEventListener("message", handleBridgeMessage);
+    return () => window.removeEventListener("message", handleBridgeMessage);
+  }, [isOpen, loadDirectory]);
+
+  // Sync selected user and pins when modal opens
   useEffect(() => {
     if (isOpen) {
       setSelectedUser(normalizedCurrent);
+      setRapidosPins(getRapidosGroupPins());
+      if (pinForPerson) {
+        setViewMode("all");
+      }
     }
-  }, [isOpen, normalizedCurrent]);
+  }, [isOpen, normalizedCurrent, pinForPerson]);
 
   // Click outside to close user selector
   useEffect(() => {
@@ -293,36 +429,15 @@ export function WhatsappDirectoryModal({
     }
   }, [userSelectorOpen]);
 
-  // Load groups on open or user change
+  // Load groups on open or user/view change
   useEffect(() => {
     if (!isOpen) return;
     setSearchQuery(initialQuery);
-
-    if (viewMode === "all") {
-      setLoading(true);
-      fetchAllTeamWhatsappGroups().then((res) => {
-        setGroups(res.groups);
-        setLoading(false);
-      });
-      return;
-    }
-
-    const local = getLocalWhatsappGroups(selectedUser);
-    setGroups(local);
-    setLoading(true);
-    fetchRemoteWhatsappGroups(selectedUser).then((rem) => {
-      if (rem && rem.length > 0) {
-        setGroups(rem);
-      } else if (local && local.length > 0) {
-        setGroups(local);
-      }
-      setLoading(false);
-    });
-
+    void loadDirectory();
     setTimeout(() => {
       searchInputRef.current?.focus();
     }, 100);
-  }, [isOpen, initialQuery, selectedUser, viewMode]);
+  }, [isOpen, initialQuery, loadDirectory]);
 
   // Handle ESC key to close and Ctrl+V to paste clipboard
   useEffect(() => {
@@ -401,14 +516,40 @@ export function WhatsappDirectoryModal({
     }
   };
 
+  const applyPersistFeedback = (
+    res: { ok: boolean; error?: string; warning?: string; offline?: boolean; status?: number },
+    successText: string
+  ) => {
+    if (!res.ok) {
+      setSyncError({
+        message: res.error || "No se pudo guardar en el servidor de ANFETA.",
+        offline: res.offline,
+        status: res.status,
+      });
+      setStatusMessage(null);
+      return;
+    }
+    setSyncError(null);
+    setSyncWarning(res.warning || null);
+    setStatusMessage(successText);
+    setTimeout(() => setStatusMessage(null), 4000);
+  };
+
   const handleSaveInviteUrl = async (groupId: string) => {
-    const valid = cleanInviteUrl(editLinkValue);
+    const trimmed = editLinkValue.trim();
+    const valid = cleanInviteUrl(trimmed);
+    if (trimmed && !valid) {
+      setSyncError({
+        message: "El enlace debe ser una invitación válida de WhatsApp (https://chat.whatsapp.com/...).",
+      });
+      return;
+    }
     const targetUser = viewMode === "all" ? normalizedCurrent : selectedUser;
     const updated = groups.map((g) => {
       if (g.id === groupId) {
         return {
           ...g,
-          inviteUrl: valid || editLinkValue.trim() || undefined,
+          inviteUrl: valid || undefined,
           owner: g.owner || targetUser,
         };
       }
@@ -417,54 +558,94 @@ export function WhatsappDirectoryModal({
     setGroups(updated);
     setEditingGroupId(null);
     setEditLinkValue("");
-    saveLocalWhatsappGroups(updated, targetUser);
-    await persistWhatsappGroups(updated, targetUser);
-    setStatusMessage(`Enlace actualizado para ${targetUser}.`);
-    setTimeout(() => setStatusMessage(null), 3000);
+    const targetItem = updated.find((g) => g.id === groupId);
+    const localForTarget = getLocalWhatsappGroups(targetUser);
+    const mergedForTarget = targetItem
+      ? mergeWhatsappGroups(localForTarget, [targetItem], targetUser).groups
+      : updated;
+    saveLocalWhatsappGroups(updated, viewMode === "all" ? undefined : targetUser);
+    const res = await persistWhatsappGroupsDetailed(mergedForTarget, targetUser);
+    applyPersistFeedback(res, `Enlace actualizado y sincronizado para ${targetUser}.`);
   };
 
   const handleCreateNewGroup = async () => {
     if (!newGroupName.trim()) return;
+    const trimmedLink = newGroupLink.trim();
+    const validLink = cleanInviteUrl(trimmedLink);
+    if (trimmedLink && !validLink) {
+      setSyncError({
+        message: "El enlace debe iniciar con https://chat.whatsapp.com/...",
+      });
+      return;
+    }
     const detected = detectGroupDomain(newGroupName);
-    const validLink = cleanInviteUrl(newGroupLink);
     const targetUser = viewMode === "all" ? normalizedCurrent : selectedUser;
 
     const newItem: WhatsappGroupItem = {
       id: `manual_${Date.now()}`,
       name: newGroupName.trim(),
       domain: detected,
-      inviteUrl: validLink || newGroupLink.trim() || undefined,
+      inviteUrl: validLink || undefined,
       owner: targetUser,
       lastSynced: new Date().toISOString(),
     };
 
-    const updated = [newItem, ...groups];
-    setGroups(updated);
+    const merged = mergeWhatsappGroups(groups, [newItem], targetUser, {
+      unifyByGroupId: viewMode === "all",
+    });
+    setGroups(merged.groups);
     setIsAddingNew(false);
     setNewGroupName("");
     setNewGroupLink("");
-    saveLocalWhatsappGroups(updated, targetUser);
-    await persistWhatsappGroups(updated, targetUser);
-    setStatusMessage(`Grupo agregado al catálogo de ${targetUser}.`);
-    setTimeout(() => setStatusMessage(null), 3000);
+    saveLocalWhatsappGroups(merged.groups, viewMode === "all" ? undefined : targetUser);
+    const res = await persistWhatsappGroupsDetailed([newItem], targetUser);
+    applyPersistFeedback(
+      res,
+      merged.addedCount > 0
+        ? `Grupo agregado y sincronizado en el catálogo de ${targetUser}.`
+        : `Grupo existente actualizado (sin duplicar) en el catálogo de ${targetUser}.`
+    );
   };
 
   const handleDeleteGroup = async (groupId: string) => {
     const targetUser = viewMode === "all" ? normalizedCurrent : selectedUser;
     const updated = groups.filter((g) => g.id !== groupId);
     setGroups(updated);
-    saveLocalWhatsappGroups(updated, targetUser);
-    await persistWhatsappGroups(updated, targetUser);
+    saveLocalWhatsappGroups(updated, viewMode === "all" ? undefined : targetUser);
+    const res = await persistWhatsappGroupsDetailed(updated, targetUser, {
+      removeGroupId: groupId,
+    });
+    applyPersistFeedback(res, "Grupo eliminado del directorio.");
   };
 
   const handleCopyGroupToMyDirectory = async (group: WhatsappGroupItem) => {
     const myGroups = getLocalWhatsappGroups(normalizedCurrent);
-    const res = mergeWhatsappGroups(myGroups, [{ ...group, owner: normalizedCurrent }], normalizedCurrent);
-    saveLocalWhatsappGroups(res.groups, normalizedCurrent);
-    await persistWhatsappGroups(res.groups, normalizedCurrent);
+    const merged = mergeWhatsappGroups(
+      myGroups,
+      [{ ...group, owner: normalizedCurrent }],
+      normalizedCurrent
+    );
+    saveLocalWhatsappGroups(merged.groups, normalizedCurrent);
+    const res = await persistWhatsappGroupsDetailed(merged.groups, normalizedCurrent);
+    if (res.ok) playCopyChime?.();
+    applyPersistFeedback(
+      res,
+      `Grupo "${group.name}" guardado en tu catálogo (${normalizedCurrent}).`
+    );
+  };
+
+  const handlePinRapidosGroup = (person: string, group: WhatsappGroupItem) => {
+    const canonical = normalizePerson(person);
+    const isAlreadyPinned = rapidosPins[canonical] === group.id;
+    const nextPins = setRapidosGroupPin(canonical, isAlreadyPinned ? null : group.id);
+    setRapidosPins(nextPins);
     playCopyChime?.();
-    setStatusMessage(`Grupo "${group.name}" guardado en tu catálogo (${normalizedCurrent}).`);
-    setTimeout(() => setStatusMessage(null), 3500);
+    setStatusMessage(
+      isAlreadyPinned
+        ? `Se quitó el grupo fijado de Los Rápidos para ${canonical} (vuelve a detección automática).`
+        : `"${group.name}" fijado como grupo Los Rápidos en el encabezado de ${canonical}.`
+    );
+    setTimeout(() => setStatusMessage(null), 4000);
   };
 
   const handleExportJson = () => {
@@ -481,6 +662,46 @@ export function WhatsappDirectoryModal({
     URL.revokeObjectURL(url);
   };
 
+  const syncIncomingGroups = async (incoming: WhatsappGroupItem[]) => {
+    const targetUser = viewMode === "all" ? normalizedCurrent : selectedUser;
+    const currentDisplay = viewMode === "all" ? groups : getLocalWhatsappGroups(targetUser);
+    const result = mergeWhatsappGroups(currentDisplay, incoming, targetUser, {
+      unifyByGroupId: viewMode === "all",
+    });
+
+    setGroups(result.groups);
+    saveLocalWhatsappGroups(result.groups, viewMode === "all" ? undefined : targetUser);
+    setSyncing(true);
+    const res = await persistWhatsappGroupsDetailed(incoming, targetUser);
+    setSyncing(false);
+
+    const added = res.addedCount ?? result.addedCount;
+    const updated = res.updatedCount ?? result.updatedCount;
+    const unchanged = res.unchangedCount ?? result.unchangedCount;
+    const parts: string[] = [];
+    if (added > 0) parts.push(`${added} nuevos`);
+    if (updated > 0) parts.push(`${updated} actualizados`);
+    if (unchanged > 0) parts.push(`${unchanged} sin cambios`);
+    const detail = parts.length > 0 ? parts.join(", ") : "sin novedades";
+
+    if (res.ok) {
+      playCopyChime?.();
+      if (viewMode === "all") {
+        // Refresh unified view cleanly so cross-user links stay consolidated
+        const refreshed = await fetchRemoteWhatsappGroupsDetailed(undefined, { all: true });
+        if (refreshed.ok) setGroups(refreshed.groups);
+      } else if (Array.isArray(res.groups)) {
+        setGroups(res.groups);
+        saveLocalWhatsappGroups(res.groups, targetUser);
+      }
+    }
+
+    applyPersistFeedback(
+      res,
+      `¡Sincronizado para ${targetUser}! (${detail}). Total: ${result.groups.length} grupos (sin duplicados).`
+    );
+  };
+
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -489,27 +710,23 @@ export function WhatsappDirectoryModal({
       try {
         const text = evt.target?.result as string;
         const parsed = JSON.parse(text);
-        const incoming = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.groups) ? parsed.groups : [];
-        if (incoming.length > 0) {
-          const targetUser = viewMode === "all" ? normalizedCurrent : selectedUser;
-          const currentList = getLocalWhatsappGroups(targetUser);
-          const result = mergeWhatsappGroups(currentList, incoming, targetUser);
-          setGroups(result.groups);
-          saveLocalWhatsappGroups(result.groups, targetUser);
-          await persistWhatsappGroups(result.groups, targetUser);
-          playCopyChime?.();
-
-          const parts: string[] = [];
-          if (result.addedCount > 0) parts.push(`${result.addedCount} nuevos`);
-          if (result.updatedCount > 0) parts.push(`${result.updatedCount} actualizados`);
-          if (result.unchangedCount > 0) parts.push(`${result.unchangedCount} sin cambios`);
-          const detail = parts.length > 0 ? parts.join(", ") : "sin novedades";
-
-          setStatusMessage(`¡Catálogo de ${targetUser} actualizado! (${detail}). Total: ${result.groups.length} grupos.`);
-          setTimeout(() => setStatusMessage(null), 4000);
+        const incoming = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed?.groups)
+          ? parsed.groups
+          : [];
+        if (incoming.length === 0) {
+          setSyncError({
+            message: "El archivo JSON no contiene ningún grupo válido en la lista 'groups'.",
+          });
+          return;
         }
+        await syncIncomingGroups(incoming);
       } catch {
-        alert("El archivo no tiene un formato JSON válido.");
+        setSyncError({
+          message:
+            "El archivo seleccionado no tiene un formato JSON válido. Genera uno nuevo desde WhatsApp Web.",
+        });
       }
     };
     reader.readAsText(file);
@@ -539,31 +756,28 @@ export function WhatsappDirectoryModal({
 
     try {
       const parsed = JSON.parse(text);
-      const incoming = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.groups) ? parsed.groups : [];
+      const incoming = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.groups)
+        ? parsed.groups
+        : [];
       if (incoming.length === 0) {
+        setSyncError({
+          message: "El texto pegado no contiene grupos válidos. Copia nuevamente desde WhatsApp Web.",
+        });
         setShowManualPaste(true);
         return;
       }
 
-      const targetUser = viewMode === "all" ? normalizedCurrent : selectedUser;
-      const currentList = getLocalWhatsappGroups(targetUser);
-      const result = mergeWhatsappGroups(currentList, incoming, targetUser);
-      setGroups(result.groups);
-      saveLocalWhatsappGroups(result.groups, targetUser);
-      await persistWhatsappGroups(result.groups, targetUser);
       setShowManualPaste(false);
       setManualPasteText("");
-      playCopyChime?.();
-
-      const parts: string[] = [];
-      if (result.addedCount > 0) parts.push(`${result.addedCount} nuevos`);
-      if (result.updatedCount > 0) parts.push(`${result.updatedCount} actualizados`);
-      if (result.unchangedCount > 0) parts.push(`${result.unchangedCount} sin cambios`);
-      const detail = parts.length > 0 ? parts.join(", ") : "sin novedades";
-
-      setStatusMessage(`¡Sincronizado para ${targetUser}! (${detail}). Total: ${result.groups.length} grupos.`);
-      setTimeout(() => setStatusMessage(null), 4000);
+      await syncIncomingGroups(incoming);
     } catch {
+      if (pastedText) {
+        setSyncError({
+          message: "El texto pegado no es un JSON válido. Asegúrate de copiar todo el bloque de grupos.",
+        });
+      }
       setShowManualPaste(true);
     }
   };
@@ -699,7 +913,16 @@ export function WhatsappDirectoryModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <button
+              onClick={() => void loadDirectory({ showFeedback: true })}
+              disabled={syncing || loading}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#162232] hover:bg-[#1E3046] border border-[#263A52] text-slate-200 text-xs font-semibold cursor-pointer transition-colors shadow-sm disabled:opacity-60"
+              title="Sincronizar y actualizar grupos desde ANFETA sin duplicar"
+            >
+              <RotateCw className={`w-3.5 h-3.5 text-[#38BDF8] ${syncing || loading ? "animate-spin" : ""}`} />
+              <span>{syncing ? "Sincronizando…" : "Sincronizar"}</span>
+            </button>
             <button
               onClick={() => setShowHelpModal(true)}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0284C7]/20 hover:bg-[#0284C7]/30 border border-[#38BDF8]/60 text-[#7DD3FC] text-xs font-semibold cursor-pointer transition-colors shadow-sm"
@@ -992,6 +1215,100 @@ export function WhatsappDirectoryModal({
           </div>
         )}
 
+        {/* Offline / Connection Lost Banner */}
+        {(!isOnline || syncError?.offline) && (
+          <div
+            role="alert"
+            className="bg-amber-950/80 border-b border-amber-500/60 px-5 py-2.5 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-2 animate-in fade-in"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <WifiOff className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="font-semibold text-amber-200">Conexión perdida:</span>
+              <span className="text-amber-100/90">
+                {syncError?.message || "Sin conexión a internet. Mostrando copia local guardada."}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadDirectory({ showFeedback: true })}
+              disabled={syncing}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-100 font-semibold cursor-pointer transition-colors shrink-0"
+            >
+              <RotateCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
+              <span>Reintentar</span>
+            </button>
+          </div>
+        )}
+
+        {/* Server / Validation Error Banner */}
+        {syncError && !syncError.offline && (
+          <div
+            role="alert"
+            className="bg-red-950/80 border-b border-red-500/60 px-5 py-2.5 text-xs text-red-100 flex flex-wrap items-center justify-between gap-2 animate-in fade-in"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+              <span className="font-semibold text-red-200">Error de sincronización:</span>
+              <span className="text-red-100/90">{syncError.message}</span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => void loadDirectory({ showFeedback: true })}
+                disabled={syncing}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-red-500/20 hover:bg-red-500/30 border border-red-400/50 text-red-100 font-semibold cursor-pointer transition-colors"
+              >
+                <RotateCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
+                <span>Reintentar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSyncError(null)}
+                className="p-1 rounded text-red-300 hover:text-white cursor-pointer"
+                title="Ocultar aviso"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Partial Warning Banner (e.g., Supabase backup notice) */}
+        {syncWarning && !syncError && (
+          <div
+            role="status"
+            className="bg-amber-950/50 border-b border-amber-600/40 px-5 py-2 text-xs text-amber-200 flex items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>{syncWarning}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSyncWarning(null)}
+              className="p-1 rounded text-amber-300 hover:text-white cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Pin-for-person Context Banner (opened from Calendar Column Header) */}
+        {pinForPerson && (
+          <div className="bg-[#0B2318] border-b border-[#25D366]/40 px-5 py-2 text-xs text-emerald-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
+              <span>
+                Configurando grupo <b className="text-[#4ADE80]">Los Rápidos</b> para el encabezado de{" "}
+                <b className="text-white">{normalizePerson(pinForPerson)}</b>. Pulsa el pin o agrega su enlace de invitación.
+              </span>
+            </div>
+            <span className="text-[11px] text-emerald-300/80 font-mono">
+              Solo lectura / abrir grupo (no envía mensajes)
+            </span>
+          </div>
+        )}
+
         {/* Status Toast */}
         {statusMessage && (
           <div className="bg-[#064E3B]/80 border-b border-[#059669] px-4 py-1.5 text-xs text-[#6EE7B7] flex items-center gap-2 animate-in fade-in">
@@ -1255,6 +1572,35 @@ export function WhatsappDirectoryModal({
                       </div>
                     ) : (
                       <>
+                        {/* Pin as Los Rápidos group when opened from a Calendar person header */}
+                        {pinForPerson && (() => {
+                          const targetPerson = normalizePerson(pinForPerson);
+                          const isPinned = rapidosPins[targetPerson] === group.id;
+                          const autoMatched =
+                            !rapidosPins[targetPerson] &&
+                            findPersonRapidosGroup(targetPerson, groups, rapidosPins)?.id === group.id;
+                          return (
+                            <button
+                              onClick={() => handlePinRapidosGroup(targetPerson, group)}
+                              className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold cursor-pointer transition-all ${
+                                isPinned
+                                  ? "bg-[#25D366]/25 border-[#25D366] text-[#86EFAC]"
+                                  : autoMatched
+                                  ? "bg-[#25D366]/10 border-[#25D366]/50 text-[#4ADE80] hover:bg-[#25D366]/20"
+                                  : "bg-[#162232] border-[#263A52] text-slate-300 hover:border-[#25D366]/60 hover:text-[#86EFAC]"
+                              }`}
+                              title={
+                                isPinned
+                                  ? `Quitar grupo fijado de ${targetPerson}`
+                                  : `Fijar como grupo Los Rápidos de ${targetPerson} en el calendario`
+                              }
+                            >
+                              <Pin className="w-3 h-3" />
+                              <span>{isPinned ? "Fijado" : autoMatched ? "Auto · Fijar" : "Fijar"}</span>
+                            </button>
+                          );
+                        })()}
+
                         {/* Copy to my catalog button if viewing a teammate's group */}
                         {!isMine && (
                           <button
