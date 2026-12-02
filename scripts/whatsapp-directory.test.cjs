@@ -15,6 +15,13 @@ const {
   fetchRemoteWhatsappGroupsDetailed,
   persistWhatsappGroupsDetailed,
 } = require('../src/lib/whatsappDirectory.ts');
+const {
+  extractRootProjectDomain,
+  relatedWhatsappGroups,
+  whatsappGroupKey,
+  readDomainLinks,
+  activityTitleLinkKey,
+} = require('../src/lib/whatsappActivityLinks.ts');
 // Test 1: detectGroupDomain
 assert.equal(detectGroupDomain("Apartallante - Web & Ads"), "Apartallante");
 assert.equal(detectGroupDomain("constructora.mx - Avances de Obra"), "constructora.mx");
@@ -212,6 +219,66 @@ assert.equal(
   "Apartallante - Web & Ads"
 );
 assert.equal(buildWhatsappSearchQuery("   "), "");
+
+// Test 10b: Activity-to-WhatsApp matching by root domain AND by activity name (with strict non-regression)
+assert.equal(extractRootProjectDomain("webs.porkyhead.com"), "porkyhead.com");
+assert.equal(extractRootProjectDomain("ads-seo.fortelite.com"), "fortelite.com");
+assert.equal(extractRootProjectDomain("1.anfeta.com.web"), "anfeta.com");
+assert.equal(extractRootProjectDomain("weblab.mx.prospectos.acalli"), "weblab.mx");
+assert.equal(extractRootProjectDomain("cliente.com.mx"), "cliente.com.mx");
+assert.equal(extractRootProjectDomain("cliente.com"), "cliente.com");
+
+const activityGroupsFixture = [
+  { id: "porky1@g.us", owner: "Karla", name: "[ADMIN+PR] PORKYHEAD WL aadmi ppork hhead kkarl" },
+  { id: "porky2@g.us", owner: "Karla", name: "zzP webs.porkyhead.com Cambios del sitio Whatsapp ppork hhead" },
+  { id: "fort1@g.us", owner: "Karla", name: "----------------zPROY fortelite.com aabri wwebs ffort" },
+  { id: "fort2@g.us", owner: "Karla", name: "TzP ADS-SEO.fortelite.com ooctu aads sseo ffort" },
+  { id: "anfeta@g.us", owner: "Karla", name: "CHATBOT ANFETA jjose aalex ccale calendario cchat aanfe rrrrrr" },
+  { id: "calderas@g.us", owner: "Karla", name: "prtzzx aab ccoti calderasdelnorte Cotización ccald nnort" },
+  { id: "muzo@g.us", owner: "Karla", name: "STzP Cotizacion.dramuzocirugiabariatrica.com.2610 Doctora Muzo" },
+  { id: "rap_neft@g.us", owner: "Karla", name: "||||||||||||||||||||||||| NEFTALI ||||||||||||||||||||||||||||| RAPIDOS y FTF rrrrrrrrrr nneft" },
+  { id: "cli_mx@g.us", owner: "John", name: "cliente.com.mx Proyecto", domain: "cliente.com" },
+  { id: "cli_gen@g.us", owner: "John", name: "Cliente general" },
+];
+
+// Subdomain / root-domain matching + brand stem matching
+const porkyByDomain = relatedWhatsappGroups("prtuzR | WWWEB | porkyhead.com | Cambios del sitio", activityGroupsFixture);
+assert.deepEqual(porkyByDomain.groups.map((g) => g.id).sort(), ["porky1@g.us", "porky2@g.us"]);
+
+const fortByDomain = relatedWhatsappGroups("prtuzR | WWWEB | fortelite.com | Revisar campañas", activityGroupsFixture);
+assert.deepEqual(fortByDomain.groups.map((g) => g.id).sort(), ["fort1@g.us", "fort2@g.us"]);
+
+const anfetaAct = relatedWhatsappGroups("prtuzR | AAPLi | 1.anfeta.com.web | 02DIC.X.f01.00 Revisar grupos ANFETA | nne11", activityGroupsFixture);
+assert.equal(anfetaAct.groups[0]?.id, "anfeta@g.us");
+
+// Pure name matching WITHOUT any domain in the activity title
+const porkyByName = relatedWhatsappGroups("prtuzR | Seguimiento Porkyhead | nne11", activityGroupsFixture);
+assert.deepEqual(porkyByName.groups.map((g) => g.id).sort(), ["porky1@g.us", "porky2@g.us"]);
+
+const calderasByName = relatedWhatsappGroups("Cotización Calderas del Norte", activityGroupsFixture);
+assert.equal(calderasByName.groups[0]?.id, "calderas@g.us");
+
+const muzoByName = relatedWhatsappGroups("Seguimiento Doctora Muzo", activityGroupsFixture);
+assert.equal(muzoByName.groups[0]?.id, "muzo@g.us");
+
+// Strict non-regression: cliente.com must NOT match cliente.com.mx or "Cliente general"; "Sin dominio" -> no-domain
+assert.equal(relatedWhatsappGroups("prtuzR cliente.com Trabajo", activityGroupsFixture).state, "unlinked");
+assert.equal(relatedWhatsappGroups("Sin dominio", activityGroupsFixture).state, "no-domain");
+
+// Manual link by name: key for activities without a domain
+const noDomKey = activityTitleLinkKey("Proyecto Especial Zeus");
+const nameLinks = readDomainLinks(JSON.stringify({ [noDomKey]: [whatsappGroupKey(activityGroupsFixture[0])] }));
+assert.equal(relatedWhatsappGroups("Proyecto Especial Zeus", activityGroupsFixture, nameLinks).groups[0]?.id, "porky1@g.us");
+
+// Custom non-@g.us IDs stay isolated per owner in mergeWhatsappGroups
+assert.equal(
+  mergeWhatsappGroups([], [
+    { id: "a", name: "Igual", owner: "John" },
+    { id: "b", name: "Igual", owner: "John" },
+    { id: "a", name: "Igual", owner: "Neftali" },
+  ]).groups.length,
+  3
+);
 
 // Test 11: Error & offline detection + bulk delete payload on remote fetch/persist
 (async () => {

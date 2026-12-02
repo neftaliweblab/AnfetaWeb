@@ -63,7 +63,7 @@ export function isSyntheticGroupId(id?: string | null): boolean {
   if (!id || typeof id !== "string") return true;
   const trimmed = id.trim();
   if (!trimmed) return true;
-  return /^(?:manual_|dom_|group_)/i.test(trimmed) || !trimmed.includes("@g.us");
+  return /^(?:manual_|dom_|group_)/i.test(trimmed);
 }
 
 function normalizeGroupNameKey(name: string): string {
