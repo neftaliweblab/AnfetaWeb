@@ -275,7 +275,7 @@ export function CalendarTopControls({
       )}
       {reviewNotifications}
       {/* 3. Action Toggles and Buttons */}
-      <div className="flex items-center gap-1.5 flex-shrink-0">
+      <div className="flex flex-wrap items-center gap-1 min-w-0 max-w-full">
         {/* Toggle Ingresos */}
         <button
           onClick={onToggleCobros}
@@ -415,7 +415,7 @@ export function CalendarTopControls({
 
         {/* Quick Collaborator Switcher: Todos, J, K, A, N, G, I, S */}
         {onSoloPerson && (
-          <div className="flex items-center gap-0.5 rounded-lg border border-slate-700/80 bg-slate-900/60 p-0.5">
+          <div className="flex flex-wrap items-center gap-0.5 rounded-lg border border-slate-700/80 bg-slate-900/60 p-0.5 max-w-full">
             <button
               type="button"
               onClick={onShowAllPeople}

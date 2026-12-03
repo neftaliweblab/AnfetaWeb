@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   X,
   ExternalLink,
@@ -24,7 +25,9 @@ import {
   CheckCircle2,
   Bookmark,
   Share2,
-  Search
+  Search,
+  Columns2,
+  Rows2,
 } from "lucide-react";
 import { NotionCalendarActivity } from "@/types/anfeta";
 import { WorkflowStageBadge } from "../WorkflowStageBadge";
@@ -45,7 +48,12 @@ import { canonicalActivityUrl } from "@/lib/activityCanonicalLink";
 import { offlineAwareFetch } from "@/services/offlineQueue";
 import {
   getModalPositionConfig,
+  saveModalPositionConfig,
+  resolveModalInitialTop,
+  clampModalBounds,
   MODAL_POSITION_EVENT,
+  type ModalOrientation,
+  type ModalPositionConfig,
 } from "@/lib/modalPosition";
 import {
   calendarDisplayTitle,
@@ -137,106 +145,189 @@ export function UnifiedActivityModal({
     } catch {}
   };
 
+  // Orientation & position config (persisted globally for hover + pinned)
+  const [posConfig, setPosConfig] = useState<ModalPositionConfig>(() => getModalPositionConfig());
+  const [viewport, setViewport] = useState<{ w: number; h: number }>(() =>
+    typeof window !== "undefined"
+      ? { w: window.innerWidth, h: window.innerHeight }
+      : { w: 1280, h: 800 }
+  );
+
+  const orientation: ModalOrientation = posConfig.orientation;
+  const isNarrowScreen = viewport.w < 768;
+  const effectiveHorizontal = orientation === "horizontal" && !isNarrowScreen;
+
+  const expectedWidth = useMemo(() => {
+    if (isNarrowScreen) return Math.max(280, viewport.w - 16);
+    const desired = effectiveHorizontal
+      ? size === "small"
+        ? 680
+        : size === "large"
+        ? 980
+        : size === "xl"
+        ? 1120
+        : 840
+      : size === "small"
+      ? 380
+      : size === "large"
+      ? 620
+      : size === "xl"
+      ? 800
+      : 500;
+    return Math.min(desired, Math.max(300, viewport.w - 20));
+  }, [isNarrowScreen, viewport.w, effectiveHorizontal, size]);
+
+  const preferredMaxHeight = useMemo(() => {
+    if (isNarrowScreen) return Math.max(260, viewport.h - 16);
+    const ratio = effectiveHorizontal ? 0.80 : 0.82;
+    const cap = effectiveHorizontal ? 660 : 720;
+    return Math.min(cap, Math.max(300, Math.round(viewport.h * ratio)));
+  }, [isNarrowScreen, viewport.h, effectiveHorizontal]);
+
+  const handleToggleOrientation = (next: ModalOrientation) => {
+    const saved = saveModalPositionConfig({ orientation: next });
+    setPosConfig(saved);
+  };
+
   // Dragging state in pinned mode
   const hasManuallyMoved = useRef(false);
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
     if (typeof window !== "undefined") {
-      const posConfig = getModalPositionConfig();
-      const defaultY =
-        posConfig.mode === "center"
-          ? Math.max(20, Math.round((window.innerHeight - 620) / 2))
-          : Math.max(0, posConfig.topOffset);
+      const cfg = getModalPositionConfig();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const narrow = vw < 768;
+      const horiz = cfg.orientation === "horizontal" && !narrow;
+      const initW = narrow ? Math.max(280, vw - 16) : Math.min(horiz ? 840 : 500, vw - 20);
+      const initH = narrow ? Math.max(260, vh - 16) : Math.min(horiz ? 660 : 720, Math.round(vh * 0.82));
+      const defaultY = resolveModalInitialTop(cfg, vh, initH);
+      const centeredX = Math.max(8, Math.round((vw - initW) / 2));
 
-      if (hoverPos) {
-        return {
-          x: Math.max(16, Math.min(window.innerWidth - 500, hoverPos.x)),
-          y: posConfig.mode === "center"
-            ? Math.max(16, Math.min(window.innerHeight - 600, hoverPos.y))
-            : defaultY,
-        };
+      if (hoverPos && !narrow) {
+        const clamped = clampModalBounds(
+          hoverPos.x,
+          cfg.mode === "center" ? hoverPos.y : defaultY,
+          initW,
+          vw,
+          vh
+        );
+        return { x: clamped.x, y: clamped.y };
       }
-      return {
-        x: Math.max(20, Math.round((window.innerWidth - 560) / 2)),
-        y: defaultY,
-      };
+      return { x: narrow ? 8 : centeredX, y: narrow ? 8 : defaultY };
     }
-    return { x: 100, y: 100 };
+    return { x: 40, y: 64 };
   });
 
   const isDragging = useRef(false);
   const dragStartOffset = useRef({ x: 0, y: 0 });
   const modalRef = useRef<HTMLDivElement | null>(null);
 
-  // Escuchar cambios de posición de modales en tiempo real desde Configuración
+  // Clamp position to viewport bounds without ever teleporting to top
+  const clampPosition = useCallback(
+    (x: number, y: number, overrideWidth?: number) => {
+      if (typeof window === "undefined") return { x, y };
+      const width = overrideWidth ?? modalRef.current?.offsetWidth ?? expectedWidth;
+      const bounds = clampModalBounds(x, y, width, window.innerWidth, window.innerHeight);
+      return { x: bounds.x, y: bounds.y };
+    },
+    [expectedWidth]
+  );
+
+  // Escuchar cambios de posición/orientación en tiempo real desde Configuración o desde otro modal
   useEffect(() => {
-    const handlePosChange = (e: any) => {
-      const detail = e?.detail;
-      if (!detail) return;
-      if (!hasManuallyMoved.current) {
-        const newY =
-          detail.mode === "center"
-            ? Math.max(20, Math.round((window.innerHeight - 620) / 2))
-            : Math.max(0, detail.topOffset ?? 8);
-        setPosition((prev) => ({ ...prev, y: newY }));
+    const handlePosChange = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail as Partial<ModalPositionConfig> | undefined;
+      const fresh = getModalPositionConfig();
+      const nextCfg: ModalPositionConfig = {
+        mode: detail?.mode ?? fresh.mode,
+        topOffset: detail?.topOffset ?? fresh.topOffset,
+        orientation: detail?.orientation ?? fresh.orientation,
+      };
+      setPosConfig(nextCfg);
+      if (!hasManuallyMoved.current && typeof window !== "undefined") {
+        const vh = window.innerHeight;
+        const vw = window.innerWidth;
+        const horiz = nextCfg.orientation === "horizontal" && vw >= 768;
+        const nextW = vw < 768 ? vw - 16 : Math.min(horiz ? 840 : 500, vw - 20);
+        const nextH = vw < 768 ? vh - 16 : Math.min(horiz ? 660 : 720, Math.round(vh * 0.82));
+        const newY = resolveModalInitialTop(nextCfg, vh, nextH);
+        setPosition((prev) => {
+          const bounds = clampModalBounds(
+            vw < 768 ? 8 : Math.round((vw - nextW) / 2),
+            vw < 768 ? 8 : newY,
+            nextW,
+            vw,
+            vh
+          );
+          return { x: bounds.x, y: bounds.y };
+        });
       }
     };
     window.addEventListener(MODAL_POSITION_EVENT, handlePosChange);
     return () => window.removeEventListener(MODAL_POSITION_EVENT, handlePosChange);
   }, []);
 
+  // Re-clamp cleanly whenever size, orientation, or viewport changes
+  useEffect(() => {
+    if (!isPinned || typeof window === "undefined") return;
+    if (isNarrowScreen) {
+      setPosition({ x: 8, y: 8 });
+      return;
+    }
+    setPosition((prev) => clampPosition(prev.x, prev.y, expectedWidth));
+  }, [isPinned, isNarrowScreen, expectedWidth, clampPosition]);
+
   // Al abrir otra actividad, posicionar según la configuración activa si no se arrastró manualmente
   useEffect(() => {
-    if (!hasManuallyMoved.current) {
-      const posConfig = getModalPositionConfig();
-      const defaultY =
-        posConfig.mode === "center"
-          ? Math.max(20, Math.round((window.innerHeight - 620) / 2))
-          : Math.max(0, posConfig.topOffset);
-      setPosition((prev) => ({
-        ...prev,
-        y: hoverPos && posConfig.mode === "center" ? Math.max(16, Math.min(window.innerHeight - 600, hoverPos.y)) : defaultY,
-      }));
+    if (!hasManuallyMoved.current && typeof window !== "undefined") {
+      const cfg = getModalPositionConfig();
+      setPosConfig(cfg);
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      if (vw < 768) {
+        setPosition({ x: 8, y: 8 });
+        return;
+      }
+      const defaultY = resolveModalInitialTop(cfg, vh, preferredMaxHeight);
+      const targetX = hoverPos ? hoverPos.x : Math.round((vw - expectedWidth) / 2);
+      const targetY = hoverPos && cfg.mode === "center" ? hoverPos.y : defaultY;
+      const bounds = clampModalBounds(targetX, targetY, expectedWidth, vw, vh);
+      setPosition({ x: bounds.x, y: bounds.y });
     }
-  }, [activity.pageId, hoverPos]);
+  }, [activity.pageId, hoverPos, expectedWidth, preferredMaxHeight]);
 
   const { matchActivity: matchWhatsappActivity, openActivityGroup: openActivityWhatsapp } =
     useWhatsappDirectory(currentUser);
 
-  // Clamp position to viewport bounds
-  const clampPosition = useCallback((x: number, y: number) => {
-    if (typeof window === "undefined") return { x, y };
-    const modalEl = modalRef.current;
-    const width = modalEl ? modalEl.offsetWidth : 480;
-    const height = modalEl ? modalEl.offsetHeight : 500;
-    const maxX = Math.max(10, window.innerWidth - width - 10);
-    const maxY = Math.max(12, window.innerHeight - height - 12);
-    return {
-      x: Math.max(10, Math.min(maxX, x)),
-      y: Math.max(12, Math.min(maxY, y)),
-    };
-  }, []);
-
-  // Ajustar posición al redimensionar ventana o zoom
+  // Ajustar viewport y posición al redimensionar ventana o zoom
   useEffect(() => {
     const handleResize = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      setViewport({ w: vw, h: vh });
       if (isPinned) {
-        setPosition((prev) => clampPosition(prev.x, prev.y));
+        setPosition((prev) =>
+          vw < 768 ? { x: 8, y: 8 } : clampModalBounds(prev.x, prev.y, expectedWidth, vw, vh)
+        );
       }
     };
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
-  }, [isPinned, clampPosition]);
+  }, [isPinned, expectedWidth]);
 
   const handlePointerDown = (e: React.PointerEvent) => {
-    if (!isPinned) return;
+    if (!isPinned || isNarrowScreen) return;
     // Don't drag if target is a button, input, or interactive element
     if ((e.target as HTMLElement).closest("button, input, select, textarea, a")) return;
+    const rect = modalRef.current?.getBoundingClientRect();
+    const startX = rect ? rect.left : position.x;
+    const startY = rect ? rect.top : position.y;
     isDragging.current = true;
     dragStartOffset.current = {
-      x: e.clientX - position.x,
-      y: e.clientY - position.y,
+      x: e.clientX - startX,
+      y: e.clientY - startY,
     };
-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
@@ -251,7 +342,7 @@ export function UnifiedActivityModal({
     if (!isDragging.current) return;
     isDragging.current = false;
     try {
-      (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
+      (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
     } catch {}
   };
 
@@ -685,55 +776,73 @@ export function UnifiedActivityModal({
 
   const durationFormatted = durationMinutes !== null ? `${Math.floor(durationMinutes / 60)}h ${durationMinutes % 60 ? `${durationMinutes % 60}m` : ""}`.trim() : "";
 
-  // Width classes according to S / M / L / XL
-  const widthClass =
-    size === "small"
-      ? "w-80 sm:w-[380px]"
-      : size === "large"
-      ? "w-[620px] max-w-[94vw]"
-      : size === "xl"
-      ? "w-[820px] max-w-[96vw]"
-      : "w-[490px] max-w-[92vw]";
+  // Style positioning con clamp seguro a la pantalla (sin cortarse arriba ni abajo)
+  const fallbackTop = resolveModalInitialTop(posConfig, viewport.h, preferredMaxHeight);
+  const hoverBounds = hoverPos
+    ? clampModalBounds(
+        hoverPos.x,
+        posConfig.mode === "center" ? hoverPos.y : fallbackTop,
+        expectedWidth,
+        viewport.w,
+        viewport.h
+      )
+    : clampModalBounds(
+        Math.round((viewport.w - expectedWidth) / 2),
+        fallbackTop,
+        expectedWidth,
+        viewport.w,
+        viewport.h
+      );
 
-  // Style positioning con clamp seguro a la pantalla
-  const currentPosConfig = getModalPositionConfig();
-  const fallbackTop = currentPosConfig.mode === "center" ? 80 : Math.max(12, currentPosConfig.topOffset);
-  const clampedHoverY = hoverPos
-    ? Math.min(Math.max(12, hoverPos.y), typeof window !== "undefined" ? Math.max(12, window.innerHeight - 120) : hoverPos.y)
-    : fallbackTop;
-  const clampedHoverX = hoverPos
-    ? Math.min(Math.max(12, hoverPos.x), typeof window !== "undefined" ? Math.max(12, window.innerWidth - 350) : hoverPos.x)
-    : 20;
+  const activeTop = isPinned ? (isNarrowScreen ? 8 : position.y) : isNarrowScreen ? 8 : hoverBounds.y;
+  const activeLeft = isPinned ? (isNarrowScreen ? 8 : position.x) : isNarrowScreen ? 8 : hoverBounds.x;
+  const computedMaxHeight = Math.max(
+    240,
+    Math.min(preferredMaxHeight, viewport.h - activeTop - 12)
+  );
 
-  const stylePos: React.CSSProperties = isPinned
-    ? { top: `${position.y}px`, left: `${position.x}px` }
-    : hoverPos
-    ? { top: `${clampedHoverY}px`, left: `${clampedHoverX}px` }
-    : { top: `${fallbackTop}px`, left: "20px" };
+  const stylePos: React.CSSProperties = {
+    top: `${activeTop}px`,
+    left: `${activeLeft}px`,
+    width: `${expectedWidth}px`,
+    maxWidth: "calc(100vw - 16px)",
+    maxHeight: `${computedMaxHeight}px`,
+  };
 
-  return (
+  const modalContent = (
     <>
+      {isPinned && (
+        <div
+          data-activity-modal-backdrop="true"
+          onClick={handleRequestClose}
+          aria-hidden="true"
+          className="fixed inset-0 z-[299] bg-black/40 backdrop-blur-[1px]"
+        />
+      )}
       <div
         ref={modalRef}
+        role="dialog"
+        aria-modal={isPinned ? "true" : undefined}
         onMouseEnter={onMouseEnter}
         onMouseLeave={onMouseLeave}
         onClick={(e) => e.stopPropagation()}
         data-activity-card="true"
         data-activity-modal={isPinned ? "pinned" : "hover"}
+        data-activity-orientation={effectiveHorizontal ? "horizontal" : "vertical"}
         style={stylePos}
-        className={`fixed z-[120] rounded-xl border border-[#2B3B4E] bg-[#0E1520]/95 backdrop-blur-md shadow-2xl text-xs text-[#E2E8F0] pointer-events-auto transition-all duration-150 animate-in fade-in zoom-in-95 max-h-[calc(100vh-24px)] flex flex-col overflow-hidden ${widthClass}`}
+        className={`fixed ${isPinned ? "z-[300]" : "z-[290]"} rounded-xl border border-[#2B3B4E] bg-[#0E1520]/98 backdrop-blur-md shadow-2xl text-xs text-[#E2E8F0] pointer-events-auto animate-in fade-in zoom-in-95 flex flex-col overflow-hidden`}
       >
-        {/* ================= HEADER BAR (DRAGGABLE) ================= */}
+        {/* ================= HEADER BAR (DRAGGABLE, ALWAYS VISIBLE) ================= */}
         <div
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
-          className={`flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-[#223246] bg-[#121A26] select-none ${
-            isPinned ? "cursor-grab active:cursor-grabbing" : "cursor-default"
+          className={`shrink-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2 border-b border-[#223246] bg-[#121A26] select-none ${
+            isPinned && !isNarrowScreen ? "cursor-grab active:cursor-grabbing" : "cursor-default"
           }`}
         >
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            {isPinned && (
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+            {isPinned && !isNarrowScreen && (
               <span title="Arrastrar ventana desde aquí" className="text-slate-500 hover:text-cyan-400 shrink-0">
                 <GripHorizontal className="w-4 h-4" />
               </span>
@@ -745,7 +854,7 @@ export function UnifiedActivityModal({
               </span>
             )}
             {monthTag && (
-              <span className="shrink-0 px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+              <span className="hidden sm:inline-block shrink-0 px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700">
                 {monthTag}
               </span>
             )}
@@ -760,24 +869,63 @@ export function UnifiedActivityModal({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Size Selector S / M / L / XL */}
-            <div className="flex items-center rounded border border-[#253549] bg-[#0E1520] p-0.5 text-[9.5px] font-mono">
-              {(["small", "medium", "large", "xl"] as const).map((sz) => (
+            {/* Orientation Toggle: Horizontal (2 columnas) vs Vertical (1 columna) */}
+            {!isNarrowScreen && (
+              <div
+                className="flex items-center rounded border border-[#253549] bg-[#0E1520] p-0.5 text-[9.5px] font-medium"
+                title="Cambiar orientación de la ventana (aplica en modo hover y fijado)"
+              >
                 <button
-                  key={sz}
                   type="button"
-                  onClick={() => handleSizeChange(sz)}
-                  title={`Tamaño ${sz === "small" ? "S (Compacto)" : sz === "large" ? "L (Grande)" : sz === "xl" ? "XL (Extra)" : "M (Normal)"}`}
-                  className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
-                    size === sz
+                  onClick={() => handleToggleOrientation("vertical")}
+                  aria-pressed={orientation === "vertical"}
+                  title="Modo vertical (1 columna compacta)"
+                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                    orientation === "vertical"
                       ? "bg-[#0C4A6E] text-[#38BDF8] font-bold"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
-                  {sz === "small" ? "S" : sz === "large" ? "L" : sz === "xl" ? "XL" : "M"}
+                  <Rows2 className="w-3 h-3" />
+                  <span className="hidden lg:inline">Vert</span>
                 </button>
-              ))}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => handleToggleOrientation("horizontal")}
+                  aria-pressed={orientation === "horizontal"}
+                  title="Modo horizontal (2 columnas lado a lado, más cómodo en laptops)"
+                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                    orientation === "horizontal"
+                      ? "bg-[#0C4A6E] text-[#38BDF8] font-bold"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <Columns2 className="w-3 h-3" />
+                  <span className="hidden lg:inline">Horiz</span>
+                </button>
+              </div>
+            )}
+
+            {/* Size Selector S / M / L / XL */}
+            {!isNarrowScreen && (
+              <div className="flex items-center rounded border border-[#253549] bg-[#0E1520] p-0.5 text-[9.5px] font-mono">
+                {(["small", "medium", "large", "xl"] as const).map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => handleSizeChange(sz)}
+                    title={`Tamaño ${sz === "small" ? "S (Compacto)" : sz === "large" ? "L (Grande)" : sz === "xl" ? "XL (Extra)" : "M (Normal)"}`}
+                    className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                      size === sz
+                        ? "bg-[#0C4A6E] text-[#38BDF8] font-bold"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {sz === "small" ? "S" : sz === "large" ? "L" : sz === "xl" ? "XL" : "M"}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* In hover mode: Pin button */}
             {!isPinned && onPin && (
@@ -792,21 +940,34 @@ export function UnifiedActivityModal({
               </button>
             )}
 
-            {/* Botón de cierre accesible en ambos modos (fijado y hover) */}
+            {/* Botón de cierre siempre visible en ambos modos (fijado y hover) */}
             <button
               type="button"
               aria-label="Cerrar ventana"
               onClick={handleRequestClose}
               title="Cerrar (Esc)"
-              className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              className="p-1 rounded bg-slate-800/80 border border-slate-700 text-slate-200 hover:text-white hover:bg-rose-600/80 hover:border-rose-400 transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* ================= SCROLLABLE CONTENT BODY ================= */}
-        <div className="flex-1 overflow-y-auto p-3.5 space-y-3 scrollbar-thin">
+        {/* ================= SCROLLABLE CONTENT BODY (VERTICAL OR HORIZONTAL 2-COL) ================= */}
+        <div
+          className={
+            effectiveHorizontal
+              ? "flex-1 min-h-0 flex flex-row overflow-hidden"
+              : "flex-1 min-h-0 overflow-y-auto p-3 space-y-3 scrollbar-thin"
+          }
+        >
+          <div
+            className={
+              effectiveHorizontal
+                ? "w-[43%] shrink-0 overflow-y-auto p-3 space-y-2.5 border-r border-[#1E2E40] scrollbar-thin"
+                : "space-y-3"
+            }
+          >
           {/* Conflict Alert Banner if any */}
           {conflict && (
             <div className="flex items-center gap-2 p-2 rounded-lg bg-amber-950/70 border border-amber-600/60 text-amber-200 text-xs">
@@ -1126,8 +1287,22 @@ export function UnifiedActivityModal({
             </div>
           )}
 
+          </div>
+
+          {/* ================= RIGHT PANE (OR LOWER SECTION IN VERTICAL): TABS + CONTENT ================= */}
+          <div
+            className={
+              effectiveHorizontal
+                ? "flex-1 min-w-0 flex flex-col overflow-hidden"
+                : "space-y-2.5"
+            }
+          >
           {/* ================= TABS NAVIGATION ================= */}
-          <div className="flex items-center gap-1 border-b border-[#223246] pt-1">
+          <div
+            className={`flex items-center gap-1 border-b border-[#223246] overflow-x-auto scrollbar-none ${
+              effectiveHorizontal ? "shrink-0 px-3 pt-2 bg-[#0D141F]" : "pt-1"
+            }`}
+          >
             <button
               type="button"
               onClick={() => setActiveTab("checklist")}
@@ -1168,6 +1343,13 @@ export function UnifiedActivityModal({
             </button>
           </div>
 
+          <div
+            className={
+              effectiveHorizontal
+                ? "flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5 scrollbar-thin"
+                : "space-y-2.5"
+            }
+          >
           {/* ================= TAB 1: CHECKLIST ================= */}
           {activeTab === "checklist" && (
             <div className="space-y-2.5">
@@ -2003,10 +2185,12 @@ export function UnifiedActivityModal({
               </div>
             </div>
           )}
+          </div>
+          </div>
         </div>
 
-        {/* ================= FOOTER / STATUS BAR ================= */}
-        <div className="flex items-center justify-between px-3.5 py-2 border-t border-[#1C2C3D] bg-[#0E1520] text-[10.5px] text-slate-400 font-mono">
+        {/* ================= FOOTER / STATUS BAR (ALWAYS VISIBLE) ================= */}
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-[#1C2C3D] bg-[#0E1520] text-[10.5px] text-slate-400 font-mono">
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -2069,4 +2253,9 @@ export function UnifiedActivityModal({
       )}
     </>
   );
+
+  if (typeof document !== "undefined") {
+    return createPortal(modalContent, document.body);
+  }
+  return modalContent;
 }

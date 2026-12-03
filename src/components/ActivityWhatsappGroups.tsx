@@ -33,6 +33,7 @@ export function ActivityWhatsappGroups({
   const [selected, setSelected] = useState("");
   const [linkTargetKey, setLinkTargetKey] = useState("");
   const [pickerSearch, setPickerSearch] = useState("");
+  const [showAllMatches, setShowAllMatches] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
 
@@ -48,6 +49,7 @@ export function ActivityWhatsappGroups({
     setLinkTargetKey(related.domains[0] || related.linkKey || "");
     setSelected("");
     setPickerSearch("");
+    setShowAllMatches(false);
     setEditing(false);
     setStatus("");
     setError("");
@@ -120,14 +122,14 @@ export function ActivityWhatsappGroups({
           : related.groups.length + " grupo(s)"}
         {related.state === "multiple" ? " · Elige el correspondiente" : ""}
       </p>
-      {related.groups.map((g) => {
+      {(showAllMatches ? related.groups : related.groups.slice(0, 2)).map((g) => {
         const gKey = whatsappGroupKey(g);
         const url = cleanInviteUrl(g.inviteUrl);
         const reason = related.matchReasons[gKey];
         const isManual = reason === "manual";
         return (
-          <div key={gKey} className="mt-1.5 flex flex-wrap items-center gap-2">
-            <span className="break-words text-slate-200">{g.name}</span>
+          <div key={gKey} className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <span className="break-words text-slate-200 max-w-full">{g.name}</span>
             {reason && (
               <span className="rounded bg-slate-800/80 border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300">
                 {REASON_LABELS[reason]}
@@ -173,6 +175,17 @@ export function ActivityWhatsappGroups({
           </div>
         );
       })}
+      {related.groups.length > 2 && (
+        <button
+          type="button"
+          onClick={() => setShowAllMatches((v) => !v)}
+          className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 underline cursor-pointer"
+        >
+          {showAllMatches
+            ? "Ocultar grupos adicionales"
+            : `Ver +${related.groups.length - 2} grupos más`}
+        </button>
+      )}
       {editing && (
         <div className="mt-2 space-y-2">
           {related.domains.length > 1 && (

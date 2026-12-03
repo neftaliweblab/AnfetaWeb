@@ -77,9 +77,9 @@ export function TopBar({
   return (
     <div className="flex flex-col flex-shrink-0 z-50">
       {/* Barra Principal (Fila 1): Logo, Selector de usuario, Buscador amplio, Navegación y Sesión */}
-      <header className="h-13 sm:h-14 bg-[#0F141A] border-b border-[#26323E] px-3 sm:px-4 flex items-center justify-between gap-2.5 sm:gap-3 select-none flex-shrink-0">
+      <header className="min-h-12 sm:h-14 h-auto bg-[#0F141A] border-b border-[#26323E] px-2 sm:px-4 py-1.5 sm:py-0 flex flex-wrap md:flex-nowrap items-center justify-between gap-1.5 sm:gap-2.5 select-none flex-shrink-0 max-w-full">
         {/* Logo ANFETA y Selector de Persona Activa */}
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <div
             className="flex items-center gap-2 cursor-pointer group"
             data-anfeta-view="results" onClick={() => onSelectView("results")}
@@ -116,7 +116,7 @@ export function TopBar({
         {activeView !== "results" ? (
         <div
           ref={searchContainerRef}
-          className="flex-1 min-w-[140px] sm:min-w-[180px] md:min-w-[240px] max-w-2xl relative"
+          className="flex-1 min-w-[120px] sm:min-w-[160px] md:min-w-[200px] max-w-2xl relative"
         >
           <div className="relative flex items-center">
             <Search className="absolute left-3 w-4 h-4 text-[#94A3B8] shrink-0 pointer-events-none" />
@@ -197,10 +197,10 @@ export function TopBar({
         )}
 
         {/* Botones de Navegación Responsive (Iconos compactos en pantallas pequeñas/medianas) */}
-        <nav className="flex items-center gap-1 shrink-0 overflow-x-auto scrollbar-none">
+        <nav className="flex items-center gap-1 min-w-0 overflow-x-auto scrollbar-none">
           <button
             data-anfeta-view="results" onClick={() => onSelectView("results")}
-            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded text-xs font-medium border border-slate-700/50 shadow-sm hover:border-cyan-400 hover:shadow-[0_0_10px_#22d3ee44] transition-all ${
+            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded text-xs font-medium border border-slate-700/50 shadow-sm hover:border-cyan-400 hover:shadow-[0_0_10px_#22d3ee44] transition-all shrink-0 ${
               activeView === "results"
                 ? "bg-[#18212B] text-[#00A8FF] border border-[#00A8FF]/40 shadow-[0_0_8px_rgba(0,168,255,0.25)]"
                 : "text-[#94A3B8] hover:bg-[#131A22] hover:text-[#E2E8F0]"
@@ -208,13 +208,13 @@ export function TopBar({
             title="Buscador (Alt+C o Alt+Q alterna con Calendario · Alt+1)" aria-label="Buscador"
           >
             <Search className="w-4 h-4 shrink-0" />
-            <span>Buscador</span>
+            <span className="hidden lg:inline">Buscador</span>
 
           </button>
 
           <button
             data-anfeta-view="calendar" onClick={() => onSelectView("calendar")}
-            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded text-xs font-medium border border-slate-700/50 shadow-sm hover:border-cyan-400 hover:shadow-[0_0_10px_#22d3ee44] transition-all ${
+            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded text-xs font-medium border border-slate-700/50 shadow-sm hover:border-cyan-400 hover:shadow-[0_0_10px_#22d3ee44] transition-all shrink-0 ${
               activeView === "calendar"
                 ? "bg-[#18212B] text-[#00A8FF] border border-[#00A8FF]/40 shadow-[0_0_8px_rgba(0,168,255,0.25)]"
                 : "text-[#94A3B8] hover:bg-[#131A22] hover:text-[#E2E8F0]"
@@ -222,13 +222,13 @@ export function TopBar({
             title="Calendario (Alt+C o Alt+Q alterna con Buscador · Alt+2)" aria-label="Calendario"
           >
             <Calendar className="w-4 h-4 shrink-0" />
-            <span>Calendario</span>
+            <span className="hidden lg:inline">Calendario</span>
 
           </button>
 
           <button
             data-anfeta-view="dailyProgress" onClick={() => onSelectView("dailyProgress")}
-            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded text-xs font-medium border border-slate-700/50 shadow-sm hover:border-cyan-400 hover:shadow-[0_0_10px_#22d3ee44] transition-all ${
+            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded text-xs font-medium border border-slate-700/50 shadow-sm hover:border-cyan-400 hover:shadow-[0_0_10px_#22d3ee44] transition-all shrink-0 ${
               activeView === "dailyProgress"
                 ? "bg-[#18212B] text-[#4ADE80] border border-[#4ADE80]/40 shadow-[0_0_8px_rgba(74,222,128,0.25)]"
                 : "text-[#94A3B8] hover:bg-[#131A22] hover:text-[#E2E8F0]"
@@ -236,13 +236,13 @@ export function TopBar({
             title="Avance Diario (Alt+3 · Ctrl+Shift+J)" aria-label="Avance Diario"
           >
             <TrendingUp className="w-4 h-4 shrink-0" />
-            <span>Avance diario</span>
+            <span className="hidden xl:inline">Avance diario</span>
 
           </button>
 
           <button
             data-anfeta-view="messages" onClick={() => onSelectView("messages")}
-            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded text-xs font-medium border border-slate-700/50 shadow-sm hover:border-cyan-400 hover:shadow-[0_0_10px_#22d3ee44] transition-all ${
+            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded text-xs font-medium border border-slate-700/50 shadow-sm hover:border-cyan-400 hover:shadow-[0_0_10px_#22d3ee44] transition-all shrink-0 ${
               activeView === "messages"
                 ? "bg-[#18212B] text-[#00A8FF] border border-[#00A8FF]/40"
                 : "text-[#94A3B8] hover:bg-[#131A22] hover:text-[#E2E8F0]"
@@ -250,13 +250,13 @@ export function TopBar({
             title="Mensajes (Alt+4)" aria-label="Mensajes"
           >
             <MessageSquare className="w-4 h-4 shrink-0" />
-            <span>Mensajes</span>
+            <span className="hidden xl:inline">Mensajes</span>
 
           </button>
 
           <button
             data-anfeta-view="reminders" onClick={() => onSelectView("reminders")}
-            className={`relative flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded text-xs font-medium border border-slate-700/50 shadow-sm hover:border-cyan-400 hover:shadow-[0_0_10px_#22d3ee44] transition-all ${
+            className={`relative flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded text-xs font-medium border border-slate-700/50 shadow-sm hover:border-cyan-400 hover:shadow-[0_0_10px_#22d3ee44] transition-all shrink-0 ${
               activeView === "reminders"
                 ? "bg-[#18212B] text-[#A855F7] border border-[#A855F7]/40 shadow-[0_0_8px_rgba(168,85,247,0.25)]"
                 : "text-[#94A3B8] hover:bg-[#131A22] hover:text-[#E2E8F0]"
@@ -264,7 +264,7 @@ export function TopBar({
             title="Recordatorios (Alt+5)" aria-label="Recordatorios"
           >
             <Bell className="w-4 h-4 shrink-0" />
-            <span>Recordatorios</span>
+            <span className="hidden xl:inline">Recordatorios</span>
 
             {unreadCount > 0 && (
               <span className="w-2 h-2 rounded-full bg-[#FB7185] animate-pulse" />
@@ -273,16 +273,16 @@ export function TopBar({
         </nav>
 
         {/* Acciones de Ayuda, Ajustes y Salir */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setIsHelpOpen(true)}
             title="¿Necesitas ayuda en algo? Consulta las 19 guías de ANFETA"
             aria-label="¿Necesitas ayuda en algo? Abrir Centro de Guías de ANFETA"
-            className="anfeta-help-glow flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-cyan-400/75 bg-gradient-to-r from-cyan-500/20 via-sky-500/20 to-cyan-500/15 hover:from-cyan-500/30 hover:to-sky-500/30 text-cyan-100 text-xs font-bold transition-all cursor-pointer shrink-0"
+            className="anfeta-help-glow flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-cyan-400/75 bg-gradient-to-r from-cyan-500/20 via-sky-500/20 to-cyan-500/15 hover:from-cyan-500/30 hover:to-sky-500/30 text-cyan-100 text-xs font-bold transition-all cursor-pointer shrink-0"
           >
             <HelpCircle className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-            <span>Ayuda</span>
+            <span className="hidden sm:inline">Ayuda</span>
           </button>
 
           <button

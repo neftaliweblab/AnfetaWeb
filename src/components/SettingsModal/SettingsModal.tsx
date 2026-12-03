@@ -49,6 +49,7 @@ import { HelpGuideBanner, HelpGuideLink } from "@/components/HelpGuideLink";
 import { CompanionHotkeysSection } from "./CompanionHotkeysSection";
 import {
   ModalPositionMode,
+  ModalOrientation,
   getModalPositionConfig,
   saveModalPositionConfig,
 } from "@/lib/modalPosition";
@@ -127,8 +128,9 @@ export function SettingsModal({
 
   const [modalSize, setModalSize] = useState<"small" | "medium" | "large">("medium");
 
-  const [modalPosition, setModalPosition] = useState<ModalPositionMode>("top_high");
-  const [modalTopOffset, setModalTopOffset] = useState<number>(8);
+  const [modalPosition, setModalPosition] = useState<ModalPositionMode>("below_bar");
+  const [modalTopOffset, setModalTopOffset] = useState<number>(64);
+  const [modalOrientation, setModalOrientation] = useState<ModalOrientation>("horizontal");
 
   const [userTag, setUserTag] = useState(() => toUserTag(currentUser));
 
@@ -195,6 +197,7 @@ export function SettingsModal({
         const posConfig = getModalPositionConfig();
         setModalPosition(posConfig.mode);
         setModalTopOffset(posConfig.topOffset);
+        setModalOrientation(posConfig.orientation);
 
         if (stored) {
 
@@ -575,11 +578,29 @@ export function SettingsModal({
   };
 
   const updateModalPosition = (mode: ModalPositionMode, offset?: number) => {
-    let newOffset = offset !== undefined ? offset : (mode === "top_high" ? 8 : mode === "top" ? 20 : modalTopOffset);
-    newOffset = Math.max(0, Math.min(250, newOffset));
+    let newOffset =
+      offset !== undefined
+        ? offset
+        : mode === "top_high"
+        ? 8
+        : mode === "top"
+        ? 20
+        : mode === "below_bar"
+        ? 64
+        : modalTopOffset;
+    newOffset = Math.max(8, Math.min(220, newOffset));
     setModalPosition(mode);
     setModalTopOffset(newOffset);
-    saveModalPositionConfig({ mode, topOffset: newOffset });
+    saveModalPositionConfig({ mode, topOffset: newOffset, orientation: modalOrientation });
+  };
+
+  const updateModalOrientation = (orientation: ModalOrientation) => {
+    setModalOrientation(orientation);
+    saveModalPositionConfig({
+      mode: modalPosition,
+      topOffset: modalTopOffset,
+      orientation,
+    });
   };
 
   const handleSave = async () => {
@@ -818,100 +839,198 @@ export function SettingsModal({
 
           </div>
 
-          {/* Posición de apertura de modales y hover preview (Prioridad John) */}
-          <div className="bg-[#131B26] border border-[#253549] rounded-lg p-3 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-semibold text-cyan-300">
-                Posición de ventanas y vistas previas
-              </label>
-              <div className="flex items-center gap-2">
-                <HelpGuideLink slug="posicion-modales" glow={false} />
-                <span className="text-[10px] text-slate-400 font-mono">Pantallas y monitores</span>
+          {/* Posición, altura y orientación de ventanas de actividades (Hover y Fijado) */}
+          <div className="bg-[#131B26] border border-[#253549] rounded-xl p-3.5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <label className="text-xs font-bold text-cyan-300 block">
+                  Ventana de actividades (orientación y altura)
+                </label>
+                <p className="text-[10.5px] text-slate-400 mt-0.5 leading-relaxed">
+                  Aplica a las tarjetas de actividades en el <b>Calendario</b> y <b>Resultados</b>, tanto al pasar el cursor (<b>hover</b>) como cuando la dejas <b>fijada</b>.
+                </p>
               </div>
-            </div>
-            <p className="text-[10.5px] text-slate-400 leading-relaxed">
-              Alinea los modales de actividades (calendario y tablas) y el popover de hover hacia el borde superior para no tapar el nombre del evento ni cortarse abajo en monitores secundarios.
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => updateModalPosition("top_high", 8)}
-                className={`px-2 py-1.5 rounded text-xs font-medium border text-center transition cursor-pointer ${
-                  modalPosition === "top_high"
-                    ? "bg-cyan-950 border-cyan-400 text-cyan-200 font-bold shadow-[0_0_8px_rgba(34,211,238,0.25)]"
-                    : "bg-[#182332] border-[#253549] text-slate-400 hover:text-white"
-                }`}
-              >
-                ⬆️ Muy arriba (8px)
-              </button>
-              <button
-                type="button"
-                onClick={() => updateModalPosition("top", 20)}
-                className={`px-2 py-1.5 rounded text-xs font-medium border text-center transition cursor-pointer ${
-                  modalPosition === "top"
-                    ? "bg-cyan-950 border-cyan-400 text-cyan-200 font-bold shadow-[0_0_8px_rgba(34,211,238,0.25)]"
-                    : "bg-[#182332] border-[#253549] text-slate-400 hover:text-white"
-                }`}
-              >
-                ↗️ Arriba (20px)
-              </button>
-              <button
-                type="button"
-                onClick={() => updateModalPosition("custom", modalTopOffset)}
-                className={`px-2 py-1.5 rounded text-xs font-medium border text-center transition cursor-pointer ${
-                  modalPosition === "custom"
-                    ? "bg-cyan-950 border-cyan-400 text-cyan-200 font-bold shadow-[0_0_8px_rgba(34,211,238,0.25)]"
-                    : "bg-[#182332] border-[#253549] text-slate-400 hover:text-white"
-                }`}
-              >
-                ↕️ Barra ({modalTopOffset}px)
-              </button>
-              <button
-                type="button"
-                onClick={() => updateModalPosition("center")}
-                className={`px-2 py-1.5 rounded text-xs font-medium border text-center transition cursor-pointer ${
-                  modalPosition === "center"
-                    ? "bg-cyan-950 border-cyan-400 text-cyan-200 font-bold shadow-[0_0_8px_rgba(34,211,238,0.25)]"
-                    : "bg-[#182332] border-[#253549] text-slate-400 hover:text-white"
-                }`}
-              >
-                ⏹️ Normal / Centro
-              </button>
+              <HelpGuideLink slug="posicion-modales" glow={false} />
             </div>
 
-            {/* Barra selectora para ajuste fino de altura (0px a 250px) */}
-            <div className="bg-[#0B111A] border border-[#1E293B] rounded p-2.5 space-y-2 mt-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-300 font-medium flex items-center gap-1.5">
-                  <span>🎚️ Ajuste personalizado de altura:</span>
-                  <span className="text-cyan-400 font-mono font-bold bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-800">
-                    {modalTopOffset} px
-                  </span>
-                  {modalPosition === "custom" && (
-                    <span className="text-[10px] text-emerald-400 font-semibold">(Activo)</span>
-                  )}
-                </span>
-                <span className="text-[10px] text-slate-500 font-mono">0px (tope superior) — 250px</span>
+            {/* 1. Selector de Orientación: Horizontal (2 columnas) vs Vertical (1 columna) */}
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-semibold text-slate-200 block">
+                1. Orientación de la tarjeta
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => updateModalOrientation("horizontal")}
+                  aria-pressed={modalOrientation === "horizontal"}
+                  className={`p-2.5 rounded-lg border text-left transition cursor-pointer flex items-start gap-2.5 ${
+                    modalOrientation === "horizontal"
+                      ? "bg-cyan-950/70 border-cyan-400 text-cyan-100 shadow-[0_0_10px_rgba(34,211,238,0.2)]"
+                      : "bg-[#0E1622] border-[#253549] text-slate-300 hover:border-slate-500"
+                  }`}
+                >
+                  {/* Mini icono visual 2 columnas */}
+                  <div className="w-10 h-7 rounded border border-cyan-400/50 bg-[#080D14] p-0.5 grid grid-cols-2 gap-0.5 shrink-0 mt-0.5">
+                    <div className="rounded-[2px] bg-cyan-500/35" />
+                    <div className="rounded-[2px] bg-emerald-500/35" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold flex items-center gap-1.5">
+                      <span>Horizontal (Ancha)</span>
+                      <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                        Laptop
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-400 leading-snug mt-0.5">
+                      Datos y WhatsApp a la izquierda; Checklist y Contenido a la derecha. Más cómoda en pantallas bajas.
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => updateModalOrientation("vertical")}
+                  aria-pressed={modalOrientation === "vertical"}
+                  className={`p-2.5 rounded-lg border text-left transition cursor-pointer flex items-start gap-2.5 ${
+                    modalOrientation === "vertical"
+                      ? "bg-cyan-950/70 border-cyan-400 text-cyan-100 shadow-[0_0_10px_rgba(34,211,238,0.2)]"
+                      : "bg-[#0E1622] border-[#253549] text-slate-300 hover:border-slate-500"
+                  }`}
+                >
+                  {/* Mini icono visual 1 columna */}
+                  <div className="w-7 h-9 rounded border border-cyan-400/50 bg-[#080D14] p-0.5 flex flex-col gap-0.5 shrink-0">
+                    <div className="h-2.5 rounded-[2px] bg-cyan-500/35" />
+                    <div className="flex-1 rounded-[2px] bg-emerald-500/35" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">Vertical (1 columna)</div>
+                    <p className="text-[10px] text-slate-400 leading-snug mt-0.5">
+                      Todo apilado con scroll interno. Ideal si trabajas en ventanas estrechas o monitores verticales.
+                    </p>
+                  </div>
+                </button>
               </div>
-              <div className="flex items-center gap-3">
-                <span className="text-[11px] text-slate-400">0px</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="250"
-                  step="2"
-                  value={modalTopOffset}
-                  onChange={(e) => {
-                    const val = parseInt(e.target.value, 10) || 0;
-                    updateModalPosition("custom", val);
-                  }}
-                  className="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-700 rounded-lg"
-                />
-                <span className="text-[11px] text-slate-400">250px</span>
+            </div>
+
+            {/* 2. Selector de Altura de apertura con descripción clara + vista previa en vivo */}
+            <div className="space-y-2">
+              <span className="text-[11px] font-semibold text-slate-200 block">
+                2. Altura donde aparece la tarjeta al abrirse
+              </span>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {([
+                  {
+                    mode: "below_bar" as const,
+                    offset: 64,
+                    title: "⬇ Debajo de la barra (64 px)",
+                    desc: "Abre justo debajo del menú superior de ANFETA sin taparlo.",
+                  },
+                  {
+                    mode: "top_high" as const,
+                    offset: 8,
+                    title: "⬆ Pegada arriba (8 px)",
+                    desc: "Aprovecha toda la altura vertical en pantallas pequeñas.",
+                  },
+                  {
+                    mode: "top" as const,
+                    offset: 20,
+                    title: "↗ Arriba con margen (20 px)",
+                    desc: "Deja un pequeño respiro arriba manteniendo espacio para checks.",
+                  },
+                  {
+                    mode: "center" as const,
+                    offset: undefined,
+                    title: "⏹ Centrada en pantalla",
+                    desc: "Abre centrada verticalmente (modo clásico).",
+                  },
+                ]).map((preset) => {
+                  const active = modalPosition === preset.mode;
+                  return (
+                    <button
+                      key={preset.mode}
+                      type="button"
+                      onClick={() => updateModalPosition(preset.mode, preset.offset)}
+                      aria-pressed={active}
+                      className={`p-2 rounded-lg border text-left transition cursor-pointer ${
+                        active
+                          ? "bg-cyan-950/70 border-cyan-400 text-cyan-100 shadow-[0_0_8px_rgba(34,211,238,0.2)]"
+                          : "bg-[#0E1622] border-[#253549] text-slate-300 hover:border-slate-500"
+                      }`}
+                    >
+                      <div className="text-[11.5px] font-bold">{preset.title}</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5 leading-snug">{preset.desc}</div>
+                    </button>
+                  );
+                })}
               </div>
-              <p className="text-[10px] text-slate-400">
-                Mueve la barra para que el modal y el hover suban o bajen exactamente donde no tapen el nombre del evento en tu pantalla.
-              </p>
+
+              {/* Ajuste fino + mini vista previa visual en vivo */}
+              <div className="bg-[#0B111A] border border-[#1E293B] rounded-lg p-2.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                {/* Mini pantalla simulada en vivo */}
+                <div
+                  className="relative w-full sm:w-32 h-20 rounded-md border border-slate-700 bg-[#070B11] overflow-hidden shrink-0"
+                  title="Vista previa aproximada de dónde y cómo abrirá la tarjeta"
+                >
+                  {/* Barra superior simulada de ANFETA */}
+                  <div className="h-2.5 bg-slate-800/90 border-b border-slate-700/80 flex items-center gap-0.5 px-1">
+                    <span className="w-1 h-1 rounded-full bg-cyan-400" />
+                    <span className="w-4 h-1 rounded bg-slate-600" />
+                  </div>
+                  {/* Tarjeta simulada */}
+                  <div
+                    style={{
+                      top:
+                        modalPosition === "center"
+                          ? "50%"
+                          : `${Math.min(46, Math.max(3, Math.round((modalTopOffset / 220) * 40)))}px`,
+                      transform: modalPosition === "center" ? "translate(-50%, -50%)" : "translateX(-50%)",
+                    }}
+                    className={`absolute left-1/2 rounded border border-cyan-400/80 bg-cyan-950/90 shadow-md transition-all duration-150 ${
+                      modalOrientation === "horizontal"
+                        ? "w-20 h-11 grid grid-cols-2 gap-0.5 p-0.5"
+                        : "w-11 h-14 flex flex-col gap-0.5 p-0.5"
+                    }`}
+                  >
+                    <div className="rounded-[1px] bg-cyan-400/35" />
+                    <div className="rounded-[1px] bg-emerald-400/35 flex-1" />
+                  </div>
+                </div>
+
+                {/* Slider de ajuste fino */}
+                <div className="flex-1 space-y-1.5 min-w-0">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-200 font-medium flex items-center gap-1.5 flex-wrap">
+                      <span>🎚️ Ajuste fino de altura:</span>
+                      <span className="text-cyan-300 font-mono font-bold bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-800">
+                        {modalPosition === "center" ? "Centrada" : `${modalTopOffset} px`}
+                      </span>
+                      {modalPosition === "custom" && (
+                        <span className="text-[10px] text-emerald-400 font-semibold">(Personalizada)</span>
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-[10px] text-slate-400 font-mono">8px</span>
+                    <input
+                      type="range"
+                      min="8"
+                      max="220"
+                      step="2"
+                      value={modalTopOffset}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value, 10) || 8;
+                        updateModalPosition("custom", val);
+                      }}
+                      className="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-700 rounded-lg"
+                    />
+                    <span className="text-[10px] text-slate-400 font-mono">220px</span>
+                  </div>
+                  <p className="text-[10px] text-slate-400 leading-snug">
+                    También puedes cambiar entre <b>Vert / Horiz</b> directo en el encabezado de cualquier tarjeta abierta y arrastrarla libremente sin que se corte arriba.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -926,7 +1045,7 @@ export function SettingsModal({
 
           <details className="rounded border border-slate-700 bg-slate-900/70 p-3 space-y-2.5" aria-label="Atajo global de ANFETA Web">
 
-            <summary className="cursor-pointer font-semibold text-slate-300">Alternativa: Extensión del navegador (v1.1.6) y atajos internos</summary>
+            <summary className="cursor-pointer font-semibold text-slate-300">Alternativa: Extensión del navegador (v1.1.10) y atajos internos</summary>
 
             <HelpGuideBanner
               slug="extension-navegador"

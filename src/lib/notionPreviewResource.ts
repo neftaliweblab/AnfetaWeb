@@ -25,20 +25,22 @@ export async function loadNotionPreview(id:string,signal:AbortSignal):Promise<Pr
  cache.set(key,{at:Date.now(),value});return value;
 }
 export function hoverPreviewBounds(anchor:{left:number;top:number;bottom:number},width:number,height:number,positionOverride?:string){
- const margin=12,gap=8,w=Math.max(1,Math.min(800,width-margin*2));
+ const margin=12,gap=8;
  const config = getModalPositionConfig();
+ const maxDesiredWidth = config.orientation === 'horizontal' ? 920 : 800;
+ const w=Math.max(1,Math.min(maxDesiredWidth,width-margin*2));
  const mode = positionOverride || config.mode;
- const topOffset = config.topOffset;
+ const topOffset = Math.max(8, Math.min(config.topOffset, Math.max(8, height - 240)));
 
- if (mode === 'top_high' || mode === 'muy_arriba' || mode === 'top' || mode === 'arriba' || mode === 'custom') {
-   const top = topOffset;
-   const h = Math.max(1, Math.min(650, height - top - margin));
+ if (mode === 'top_high' || mode === 'muy_arriba' || mode === 'top' || mode === 'arriba' || mode === 'below_bar' || mode === 'custom') {
+   const top = mode === 'below_bar' ? Math.min(64, Math.max(8, height - 260)) : topOffset;
+   const h = Math.max(180, Math.min(640, height - top - margin));
    return { left: Math.max(margin, Math.min(anchor.left, width - w - margin)), top, width: w, height: h };
  }
 
  const below=Math.max(0,height-margin-anchor.bottom-gap),above=Math.max(0,anchor.top-margin-gap);
  const placeAbove=below<320&&above>below;
  const available=placeAbove?above:below;
- const h=Math.max(1,Math.min(620,available||height-margin*2));
+ const h=Math.max(180,Math.min(620,available||height-margin*2));
  return {left:Math.max(margin,Math.min(anchor.left,width-w-margin)),top:Math.max(margin,Math.min(placeAbove?anchor.top-gap-h:anchor.bottom+gap,height-h-margin)),width:w,height:h};
 }
