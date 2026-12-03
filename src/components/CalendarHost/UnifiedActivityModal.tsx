@@ -38,6 +38,8 @@ import { normalizePerson } from "@/services/identityNormalizer";
 import { QuickAssigneeSelect } from "./QuickAssigneeSelect";
 import { ActivityQuickEntry } from "./ActivityQuickEntry";
 import { ActivityWhatsappGroups } from "../ActivityWhatsappGroups";
+import { WhatsAppIcon } from "@/components/WhatsappDirectoryModal/WhatsAppIcon";
+import { useWhatsappDirectory } from "@/hooks/useWhatsappDirectory";
 import { requestActivityRecording, recordingTarget } from "@/lib/activityRecording";
 import { canonicalActivityUrl } from "@/lib/activityCanonicalLink";
 import { offlineAwareFetch } from "@/services/offlineQueue";
@@ -196,6 +198,9 @@ export function UnifiedActivityModal({
       }));
     }
   }, [activity.pageId, hoverPos]);
+
+  const { matchActivity: matchWhatsappActivity, openActivityGroup: openActivityWhatsapp } =
+    useWhatsappDirectory(currentUser);
 
   // Clamp position to viewport bounds
   const clampPosition = useCallback((x: number, y: number) => {
@@ -996,6 +1001,31 @@ export function UnifiedActivityModal({
             {/* Line 4: Direct Link & Actions */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#1C2C3D]/80 text-[10.5px]">
               <div className="flex items-center gap-1.5 flex-wrap">
+                {(() => {
+                  const wppMatch = matchWhatsappActivity(rawTitle);
+                  const primaryWpp = wppMatch.groups[0];
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => openActivityWhatsapp(rawTitle, primaryWpp)}
+                      title={
+                        primaryWpp
+                          ? `Abrir grupo WhatsApp: ${primaryWpp.name}`
+                          : "Buscar grupo de esta actividad en WhatsApp Web"
+                      }
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded border font-semibold transition-colors cursor-pointer ${
+                        primaryWpp
+                          ? "bg-[#25D366]/20 border-[#25D366]/75 text-[#86EFAC] hover:bg-[#25D366]/35 hover:text-white shadow-[0_0_8px_rgba(37,211,102,0.25)]"
+                          : "bg-[#13251E] border-[#25D366]/40 text-emerald-200 hover:bg-[#193528]"
+                      }`}
+                    >
+                      <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate max-w-[180px]">
+                        {primaryWpp ? "Abrir WhatsApp" : "Buscar en WhatsApp"}
+                      </span>
+                    </button>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={handleCopyDirectLink}
@@ -1069,6 +1099,9 @@ export function UnifiedActivityModal({
               {ftfMessage && <p className="text-[10px] text-cyan-200 pt-1">{ftfMessage}</p>}
             </div>
           </label>
+
+          {/* ================= GRUPOS DE WHATSAPP (DETECCIÓN AUTOMÁTICA) ================= */}
+          <ActivityWhatsappGroups title={rawTitle} currentUser={currentUser} />
 
           {/* ================= REVIEW FLOW CONTROLS ================= */}
           <ReturnedObservations activity={activity} />
@@ -1955,7 +1988,6 @@ export function UnifiedActivityModal({
           {/* ================= TAB 3: NOTES & WHATSAPP ================= */}
           {activeTab === "notes" && (
             <div className="space-y-3">
-              <ActivityWhatsappGroups title={rawTitle} currentUser={currentUser} />
               <div className="rounded-lg bg-[#141E2B] p-3 text-xs text-slate-300 border border-[#1E2E40] space-y-1">
                 <h5 className="font-semibold text-slate-200">Historial de Revisiones</h5>
                 <p className="text-[11px] text-slate-400">

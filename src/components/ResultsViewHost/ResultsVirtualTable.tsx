@@ -49,6 +49,9 @@ import {
 import { formatSmartDate } from "@/lib/dateUtils";
 import { playCopyChime } from "@/services/windowsIntegration";
 import { ActivityContentPanel } from "../CalendarHost/ActivityContentPanel";
+import { ActivityWhatsappGroups } from "../ActivityWhatsappGroups";
+import { WhatsAppIcon } from "@/components/WhatsappDirectoryModal/WhatsAppIcon";
+import { useWhatsappDirectory } from "@/hooks/useWhatsappDirectory";
 import { resultAssignedPerson, scanActivityTags, activityPerson } from "@/services/activityTags";
 import { normalizePerson } from "@/services/identityNormalizer";
 import type { NotionCalendarActivity } from "@/types/anfeta";
@@ -225,6 +228,8 @@ function ResultsVirtualTableComponent({
   headerActions,
 }: ResultsTableProps) {
   const [contextMenu, setContextMenu] = useState<{ item: any; x: number; y: number } | null>(null);
+  const { matchActivity: matchWhatsappActivity, openActivityGroup: openActivityWhatsapp } =
+    useWhatsappDirectory(currentUser);
   const [activeSubmenu, setActiveSubmenu] = useState<string | null>(null);
   const [showHeaderColsMenu, setShowHeaderColsMenu] = useState(false);
   const [headerColsMenuPos, setHeaderColsMenuPos] = useState<{ top: number; left: number } | null>(null);
@@ -913,8 +918,51 @@ function ResultsVirtualTableComponent({
           </div>
         )}
 
-        {/* Vista previa directa (1ra) + Enlace respaldo + Favorito + Checkbox + Eliminar */}
-        <div className="w-[152px] shrink-0 flex items-center justify-end gap-1 px-1">
+        {/* WhatsApp automático + Vista previa directa (1ra) + Enlace respaldo + Favorito + Checkbox + Eliminar */}
+        <div className="w-[174px] shrink-0 flex items-center justify-end gap-1 px-1">
+          {(() => {
+            const isDropboxRow =
+              selectedScope === "Dropbox" ||
+              selectedScope === "Carpetas" ||
+              item.source === "Dropbox" ||
+              item.sourceName === "Dropbox" ||
+              item.externalSourceName === "Dropbox" ||
+              item.type === "FILE" ||
+              item.type === "FOLDER" ||
+              Boolean(item.target && (item.target.startsWith("/") || item.target.includes(":\\")));
+            if (isDropboxRow) return null;
+            const wppMatch = matchWhatsappActivity(item.name || "");
+            const primaryWpp = wppMatch.groups[0];
+            return (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openActivityWhatsapp(item.name || "", primaryWpp);
+                }}
+                style={{
+                  width: `${Math.round(18 * scale)}px`,
+                  height: `${Math.round(18 * scale)}px`,
+                }}
+                className={`rounded border flex items-center justify-center shrink-0 cursor-pointer transition-all ${
+                  primaryWpp
+                    ? "border-[#25D366]/75 bg-[#25D366]/20 hover:bg-[#25D366]/35 shadow-[0_0_6px_rgba(37,211,102,0.3)]"
+                    : "border-transparent hover:border-[#25D366]/50 hover:bg-[#25D366]/15 opacity-55 hover:opacity-100"
+                }`}
+                title={
+                  primaryWpp
+                    ? `Abrir grupo WhatsApp: ${primaryWpp.name}${wppMatch.groups.length > 1 ? ` (+${wppMatch.groups.length - 1} más)` : ""}`
+                    : "Buscar grupo de esta actividad en WhatsApp Web"
+                }
+                aria-label={`WhatsApp de ${item.name}`}
+              >
+                <WhatsAppIcon
+                  className="shrink-0"
+                  style={{ width: `${Math.round(11 * scale)}px`, height: `${Math.round(11 * scale)}px` }}
+                />
+              </button>
+            );
+          })()}
           {onOpenDetailModal && (
             <button
               type="button"
@@ -1053,7 +1101,8 @@ function ResultsVirtualTableComponent({
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
         >
-          <div className="w-full max-w-5xl mx-auto">
+          <div className="w-full max-w-5xl mx-auto space-y-2">
+            <ActivityWhatsappGroups title={item.name || ""} currentUser={currentUser} />
             <VisibleActivityDetails><ActivityContentPanel
               activity={activity}
               currentUser={currentUser}
@@ -1206,6 +1255,49 @@ function ResultsVirtualTableComponent({
             )}
           </div>
           <div className="flex items-center gap-1 shrink-0">
+            {(() => {
+              const isDropboxCard =
+                selectedScope === "Dropbox" ||
+                selectedScope === "Carpetas" ||
+                item.source === "Dropbox" ||
+                item.sourceName === "Dropbox" ||
+                item.externalSourceName === "Dropbox" ||
+                item.type === "FILE" ||
+                item.type === "FOLDER" ||
+                Boolean(item.target && (item.target.startsWith("/") || item.target.includes(":\\")));
+              if (isDropboxCard) return null;
+              const wppMatch = matchWhatsappActivity(item.name || "");
+              const primaryWpp = wppMatch.groups[0];
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openActivityWhatsapp(item.name || "", primaryWpp);
+                  }}
+                  style={{
+                    width: `${Math.round(18 * scale)}px`,
+                    height: `${Math.round(18 * scale)}px`,
+                  }}
+                  className={`rounded border flex items-center justify-center shrink-0 cursor-pointer transition-all ${
+                    primaryWpp
+                      ? "border-[#25D366]/75 bg-[#25D366]/20 hover:bg-[#25D366]/35 shadow-[0_0_6px_rgba(37,211,102,0.3)]"
+                      : "border-transparent hover:border-[#25D366]/50 hover:bg-[#25D366]/15 opacity-55 hover:opacity-100"
+                  }`}
+                  title={
+                    primaryWpp
+                      ? `Abrir grupo WhatsApp: ${primaryWpp.name}`
+                      : "Buscar grupo de esta actividad en WhatsApp Web"
+                  }
+                  aria-label={`WhatsApp de ${item.name}`}
+                >
+                  <WhatsAppIcon
+                    className="shrink-0"
+                    style={{ width: `${Math.round(11 * scale)}px`, height: `${Math.round(11 * scale)}px` }}
+                  />
+                </button>
+              );
+            })()}
             <button
               type="button"
               onClick={(e) => {
@@ -1420,10 +1512,11 @@ function ResultsVirtualTableComponent({
 
         {isExpanded && (
           <div
-            className="mt-2.5 pt-2 border-t border-[#1E293B] bg-[#080D15] -mx-2.5 -mb-2.5 p-3 rounded-b-lg shadow-inner select-text"
+            className="mt-2.5 pt-2 border-t border-[#1E293B] bg-[#080D15] -mx-2.5 -mb-2.5 p-3 rounded-b-lg shadow-inner select-text space-y-2"
             onClick={(e) => e.stopPropagation()}
             onDoubleClick={(e) => e.stopPropagation()}
           >
+            <ActivityWhatsappGroups title={item.name || ""} currentUser={currentUser} />
             <VisibleActivityDetails><ActivityContentPanel
               activity={activity}
               currentUser={currentUser}
@@ -1766,7 +1859,7 @@ function ResultsVirtualTableComponent({
           )}
 
           {/* Acciones y selección: ancho 152px alineado exactamente con las filas */}
-          <div className="w-[152px] shrink-0 flex items-center justify-end gap-2 px-1">
+          <div className="w-[174px] shrink-0 flex items-center justify-end gap-2 px-1">
             <span className="text-[10px] text-[#F59E0B]" title="Favoritos">★</span>
             <button
               type="button"
@@ -2350,6 +2443,34 @@ function ResultsVirtualTableComponent({
                   <ExternalLink className="w-3.5 h-3.5 text-[#64748B]" />
                   <span>Abrir en Notion (respaldo) ↗</span>
                 </button>
+
+                {/* 2.5 Grupo de WhatsApp detectado automáticamente */}
+                {(() => {
+                  const wppMatch = matchWhatsappActivity(item.name || "");
+                  const primaryWpp = wppMatch.groups[0];
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openActivityWhatsapp(item.name || "", primaryWpp);
+                        setContextMenu(null);
+                      }}
+                      title={
+                        primaryWpp
+                          ? `Abrir grupo WhatsApp: ${primaryWpp.name}`
+                          : "Buscar grupo de esta actividad en WhatsApp Web automáticamente"
+                      }
+                      className="w-full text-left px-2.5 py-1.5 rounded hover:bg-[#132C1E] text-[#86EFAC] font-medium text-[11px] flex items-center gap-2 cursor-pointer"
+                    >
+                      <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {primaryWpp
+                          ? `WhatsApp: ${primaryWpp.name}`
+                          : "Buscar grupo en WhatsApp Web"}
+                      </span>
+                    </button>
+                  );
+                })()}
 
                 {onActivityAction&&<div className="my-1 border-y border-slate-700 py-1">{([
                   ['handoff','◇ Reasignar actividad…'],['review','◇ Enviar a revisión final…'],['finish','✓ Finalizar actividad'],['schedule','▣ Editar fecha y horario…'],['menu','↪ Mover fecha / Duración…']

@@ -1,38 +1,18 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import {
-  fetchRemoteWhatsappGroups,
-  getLocalWhatsappGroups,
-  mergeWhatsappGroups,
   cleanInviteUrl,
   buildWhatsappSearchQuery,
   openWhatsappGroupFromAnfeta,
   WHATSAPP_GROUPS_UPDATED_EVENT,
-  type WhatsappGroupItem,
 } from "@/lib/whatsappDirectory";
 import {
-  relatedWhatsappGroups,
   whatsappGroupKey,
   whatsappLinksKey,
-  readDomainLinks,
   type DomainGroupLinks,
 } from "@/lib/whatsappActivityLinks";
+import { useWhatsappDirectory } from "@/hooks/useWhatsappDirectory";
 import { WhatsAppIcon } from "@/components/WhatsappDirectoryModal/WhatsAppIcon";
-import { normalizePerson } from "@/services/identityNormalizer";
-
-const cache = new Map<string, { until: number; promise: Promise<WhatsappGroupItem[]> }>();
-
-function directory(owner: string, force = false) {
-  const old = cache.get(owner);
-  if (!force && old && old.until > Date.now()) return old.promise;
-  const promise = fetchRemoteWhatsappGroups(owner, { syncLocal: false }).then((remote) =>
-    mergeWhatsappGroups(getLocalWhatsappGroups(owner), remote || [], owner, {
-      unifyByGroupId: true,
-    }).groups.map((g) => ({ ...g, owner: g.owner || owner }))
-  );
-  cache.set(owner, { until: Date.now() + 60000, promise });
-  return promise;
-}
 
 const REASON_LABELS: Record<"manual" | "domain" | "root-domain" | "name", string> = {
   manual: "Vinculado",
@@ -46,11 +26,9 @@ export function ActivityWhatsappGroups({
   currentUser,
 }: {
   title: string;
-  currentUser: string;
+  currentUser?: string;
 }) {
-  const owner = normalizePerson(currentUser);
-  const [groups, setGroups] = useState<WhatsappGroupItem[]>([]);
-  const [links, setLinks] = useState<DomainGroupLinks>({});
+  const { owner, groups, links, matchActivity } = useWhatsappDirectory(currentUser);
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState("");
   const [linkTargetKey, setLinkTargetKey] = useState("");
@@ -58,7 +36,7 @@ export function ActivityWhatsappGroups({
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
 
-  const related = useMemo(() => relatedWhatsappGroups(title, groups, links), [title, groups, links]);
+  const related = useMemo(() => matchActivity(title), [matchActivity, title]);
 
   const filteredPickerGroups = useMemo(() => {
     const q = pickerSearch.trim().toLowerCase();
@@ -67,52 +45,28 @@ export function ActivityWhatsappGroups({
   }, [groups, pickerSearch]);
 
   useEffect(() => {
-    let stopped = false;
-    const load = (force = false) => {
-      try {
-        setLinks(readDomainLinks(localStorage.getItem(whatsappLinksKey(owner))));
-      } catch {}
-      directory(owner, force)
-        .then((items) => {
-          if (!stopped) setGroups(items);
-        })
-        .catch(() => {
-          if (!stopped) setError("No se pudo consultar el directorio.");
-        });
-    };
-    setGroups([]);
-    setLinks({});
-    setEditing(false);
-    setError("");
-    setStatus("");
-    load(false);
-
-    const onUpdated = () => load(true);
-    window.addEventListener(WHATSAPP_GROUPS_UPDATED_EVENT, onUpdated);
-    return () => {
-      stopped = true;
-      window.removeEventListener(WHATSAPP_GROUPS_UPDATED_EVENT, onUpdated);
-    };
-  }, [owner]);
-
-  useEffect(() => {
     setLinkTargetKey(related.domains[0] || related.linkKey || "");
     setSelected("");
     setPickerSearch("");
     setEditing(false);
     setStatus("");
+    setError("");
   }, [title, related.domains, related.linkKey]);
 
   if (!String(title || "").trim()) return null;
 
   const activeKey = linkTargetKey || related.domains[0] || related.linkKey;
 
+  function persistLinks(next: DomainGroupLinks) {
+    localStorage.setItem(whatsappLinksKey(owner), JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent(WHATSAPP_GROUPS_UPDATED_EVENT));
+  }
+
   function save() {
     if (!activeKey || !selected) return;
     const next = { ...links, [activeKey]: [...new Set([...(links[activeKey] || []), selected])] };
     try {
-      localStorage.setItem(whatsappLinksKey(owner), JSON.stringify(next));
-      setLinks(next);
+      persistLinks(next);
       setEditing(false);
       setPickerSearch("");
       setError("");
@@ -131,8 +85,7 @@ export function ActivityWhatsappGroups({
       }
     }
     try {
-      localStorage.setItem(whatsappLinksKey(owner), JSON.stringify(next));
-      setLinks(next);
+      persistLinks(next);
     } catch {
       setError("No se pudo quitar la relación.");
     }

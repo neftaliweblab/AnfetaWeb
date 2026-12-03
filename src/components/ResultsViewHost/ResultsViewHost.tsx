@@ -2861,6 +2861,7 @@ export function ResultsViewHost({
           <DetailsPane
             emptyContent={<PersonalAgendaPane active={isActive} currentUser={currentUser} onOpenCalendar={onToggleCalendarView}/>}
             item={showPersonalAgenda?null:(pinnedDetail||selectedItem)}
+            currentUser={currentUser}
             isPinned={!!pinnedDetail}
             onTogglePin={()=>setPinnedDetail(old=>old?null:selectedItem)}
             onOpen={handleOpenItem}

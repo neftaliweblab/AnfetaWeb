@@ -22,6 +22,8 @@ import { ActivityTitleFieldEditor } from '../ActivityTitleFieldEditor';
 import { formatSmartDate } from "@/lib/dateUtils";
 import { NotionCalendarActivity } from "@/types/anfeta";
 import { openNotionPage } from "@/services/windowsIntegration";
+import { useWhatsappDirectory } from "@/hooks/useWhatsappDirectory";
+import { WhatsAppIcon } from "@/components/WhatsappDirectoryModal/WhatsAppIcon";
 import {notionPageUrl} from '@/lib/notionPageUrl';
 import {ViewportMenu} from './ViewportMenu';
 import {QuickScheduleActions} from './QuickScheduleModal';
@@ -320,6 +322,9 @@ function ActivityCardComponent({
 
   // Limpiar título de tecnicismos redundantes como prtuzREVISION, nneft, jjohn, fechas [10OCT], etc.
   const cleanTitle = calendarDisplayTitle(title, domain);
+  const { matchActivity: matchWhatsappActivity, openActivityGroup: openActivityWhatsapp } = useWhatsappDirectory(currentUser);
+  const whatsappMatch = useMemo(() => matchWhatsappActivity(title), [matchWhatsappActivity, title]);
+  const primaryWhatsappGroup = whatsappMatch.groups[0];
   const visualParts = useMemo(() => parseVisualParts(title, status), [title, status]);
   const typeLabel = calendarType(title, activity.project);
   const startStr = activity.start || '';
@@ -843,7 +848,23 @@ function ActivityCardComponent({
             )}
           </div>
 
-          {/* Pastilla verde de checklist estilo WPF original: [0/0] */}
+          {/* Acceso directo WhatsApp (detectado automáticamente) + Pastilla verde de checklist */}
+          <div className="shrink-0 flex items-center gap-1">
+            {primaryWhatsappGroup && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openActivityWhatsapp(title, primaryWhatsappGroup);
+                }}
+                onMouseDown={(e) => e.stopPropagation()}
+                className="shrink-0 p-0.5 rounded border border-[#25D366]/65 bg-[#25D366]/15 hover:bg-[#25D366]/35 hover:border-[#4ADE80] shadow-[0_0_6px_rgba(37,211,102,0.3)] transition-all cursor-pointer"
+                title={`Abrir grupo WhatsApp: ${primaryWhatsappGroup.name}${whatsappMatch.groups.length > 1 ? ` (+${whatsappMatch.groups.length - 1} más)` : ""}`}
+                aria-label={`Abrir grupo WhatsApp de ${cleanTitle}`}
+              >
+                <WhatsAppIcon className="w-3 h-3" />
+              </button>
+            )}
           {totalChecklist > 0 ? (
             <span
               onClick={(e) => {
@@ -872,6 +893,7 @@ function ActivityCardComponent({
               <Eye className="w-3 h-3" />
             </button>
           )}
+          </div>
         </div>
 
         {/* Título de la actividad limpio y legible */}
@@ -998,6 +1020,26 @@ function ActivityCardComponent({
           <div className="px-3 py-1 text-[10px] font-mono text-[#64748B] border-b border-[#1E2836]">
             ACCIONES DE ACTIVIDAD
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              openActivityWhatsapp(title, primaryWhatsappGroup);
+              closeContextMenu();
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-[#132C1E] text-[#86EFAC] flex items-center gap-2 border-b border-[#1E2836] cursor-pointer"
+            title={
+              primaryWhatsappGroup
+                ? `Abrir grupo: ${primaryWhatsappGroup.name}`
+                : "Buscar grupo en WhatsApp Web automáticamente"
+            }
+          >
+            <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {primaryWhatsappGroup
+                ? `WhatsApp: ${primaryWhatsappGroup.name}`
+                : "Buscar grupo en WhatsApp Web"}
+            </span>
+          </button>
           <button disabled={!editable||isCompleted} onClick={()=>{closeContextMenu();setShowHandoff(true);}} className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs text-cyan-200 hover:bg-slate-800 disabled:opacity-40"><Tag className="h-3.5 w-3.5"/><span>Reasignar actividad…</span></button>
           <button
             disabled={!editable||isCompleted}

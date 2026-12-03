@@ -35,11 +35,13 @@ import {
 } from "lucide-react";
 import { playCopyChime } from "@/services/windowsIntegration";
 import { ImageLightbox, LightboxImage } from "./ImageLightbox";
+import { ActivityWhatsappGroups } from "../ActivityWhatsappGroups";
 
 interface DetailsPaneProps {
   emptyContent?:React.ReactNode;
   onSelectFirst?:()=>void;
   item: any | null;
+  currentUser?: string;
   isPinned?: boolean;
   onTogglePin?:()=>void;
   onOpen: (item: any) => void;
@@ -75,6 +77,7 @@ function DetailsPaneComponent({
   emptyContent,
   onSelectFirst,
   item,
+  currentUser,
   isPinned=false,
   onTogglePin,
   onOpen,
@@ -566,6 +569,11 @@ function DetailsPaneComponent({
             <span className="text-[#38BDF8] font-medium">{item.assignedPerson || "—"}</span>
           </div>
         </div>
+
+        {/* Grupos de WhatsApp detectados automáticamente para esta actividad */}
+        {isNotion && (
+          <ActivityWhatsappGroups title={item.name || ""} currentUser={currentUser} />
+        )}
 
         {/* Tarjeta VISTA PREVIA DE IMAGEN (Si es archivo de imagen) */}
         {isImage && (
