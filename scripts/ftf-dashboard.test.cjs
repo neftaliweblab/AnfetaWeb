@@ -5,6 +5,7 @@ Module._extensions['.ts']=(m,p)=>m._compile(ts.transpileModule(fs.readFileSync(p
 const {buildFtfDashboard,buildFtfWeek,canViewFtfDashboard,ftfWeekStart}=require(root+'/src/services/ftfDashboard.ts');
 const {isFtfActivity}=require(root+'/src/services/progressKpis.ts');
 assert.equal(isFtfActivity('rtuzR | 💻 TTUTO -- | 🌐 1.anfeta.com.web | 📅 11NOV.s.f00.00 Calendario: poder mover eventos y aviso cuando se empalman | 🛠️ [CCALE MMOVE EEVEN EEMPA AAVIS]'),false);
+assert.equal(isFtfActivity('prtuzR | AAPLi | 1.anfeta.com.web | 03MAR.X.f01.00 Corrección diseño pantallas pequeñas y modal de calendario --PPANT-MMODA-CCALE-AANFE'),false);
 assert.equal(isFtfActivity('JUNIO FTF 14 Calendario ccale - MOVER AL TERMINAR'),true);
 assert.equal(isFtfActivity('prtuzR Configuracion Notion Calendar CCONF NNOTI CCALE'),true);
 for(const actor of ['John','jjohn','Neftali','Neftalí','nneft','nnetf'])assert.equal(canViewFtfDashboard(actor),true);

@@ -489,10 +489,16 @@ export function CalendarTopControls({
                       ? "bg-rose-950/60 text-rose-200 border-rose-500/60"
                       : "bg-[#131A22] hover:bg-[#18212B] text-[#CBD5E1] hover:text-[#38BDF8] border-[#223848]"
               }`}
-              title="↻ Actualización rápida incremental Notion (trae solo cambios recientes)"
+              title={
+                isRefreshing
+                  ? "Sincronizando cambios recientes con Notion…"
+                  : refreshStatus?.text
+                  ? `Estado: ${refreshStatus.text} · Clic para sincronizar de nuevo`
+                  : "↻ Actualización rápida incremental Notion (trae solo cambios recientes)"
+              }
             >
               <RotateCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin text-cyan-300" : ""}`} />
-              <span className="hidden 2xl:inline">{isRefreshing ? "Sincronizando…" : "Sync"}</span>
+              <span className="hidden sm:inline">{isRefreshing ? "Sincronizando…" : "Sync"}</span>
             </button>
             {refreshStatus && (
               <span

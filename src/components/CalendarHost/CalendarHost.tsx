@@ -642,11 +642,23 @@ export function CalendarHost({
         }, autoHideMs);
       }
     };
+    setIncrementalSyncing(false);
     const syncIncremental = async (manual = false) => {
-      if (stopped || (!manual && document.hidden) || deltaBusy || (!manual && busy)) return;
+      if (stopped || (!manual && document.hidden)) return;
+      if (manual && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setTransientStatus({ kind: 'error', text: 'Sin conexión a internet' }, 4000);
+        return;
+      }
+      if (deltaBusy || (!manual && busy)) {
+        if (manual) {
+          refreshQueued = true;
+          setTransientStatus({ kind: 'syncing', text: 'Ya sincronizando…' }, 3000);
+        }
+        return;
+      }
       if (pending.current.size) {
         refreshQueued = true;
-        if (manual) setTransientStatus({ kind: 'idle', text: 'Guardando cambio local…' }, 2500);
+        if (manual) setTransientStatus({ kind: 'idle', text: 'Guardando cambio local…' }, 3000);
         return;
       }
       const effectiveSince = syncCursorRef.current || new Date(Date.now() - 15 * 60 * 1000).toISOString();
@@ -667,7 +679,12 @@ export function CalendarHost({
         });
         const data = await readApiJson(response);
         if (!response.ok || data.error) throw new Error(data.error || 'No se pudo sincronizar cambios.');
-        if (stopped || pending.current.size || version !== mutationVersion.current) return;
+        if (stopped) return;
+        if (pending.current.size || version !== mutationVersion.current) {
+          refreshQueued = true;
+          if (manual) setTransientStatus({ kind: 'idle', text: 'Cambio local en curso; reintentando…' }, 3000);
+          return;
+        }
         if (data.scanTimestamp) syncCursorRef.current = data.scanTimestamp;
         const upserts: NotionCalendarActivity[] = Array.isArray(data.upserts) ? data.upserts : [];
         const removedIds: string[] = Array.isArray(data.removedIds) ? data.removedIds : [];
@@ -701,13 +718,21 @@ export function CalendarHost({
         }
       } catch (err) {
         if (manual && !stopped) {
-          const msg = err instanceof Error ? err.message : 'No se pudo sincronizar.';
-          setTransientStatus({ kind: 'error', text: '⚠️ Error al sincronizar' }, 5000);
+          const isTimeout = err instanceof Error && err.name === 'TimeoutError';
+          const msg = isTimeout
+            ? 'Notion tardó más de 20s en responder; intenta nuevamente.'
+            : err instanceof Error
+            ? err.message
+            : 'No se pudo sincronizar.';
+          setTransientStatus(
+            { kind: 'error', text: isTimeout ? '⏱ Tiempo agotado (reintenta)' : '⚠️ Error al sincronizar' },
+            5000
+          );
           setRefreshWarning(msg);
         }
       } finally {
         deltaBusy = false;
-        if (manual && !stopped) setIncrementalSyncing(false);
+        if (manual) setIncrementalSyncing(false);
       }
     };
     manualSyncRef.current = () => syncIncremental(true);
@@ -798,7 +823,7 @@ export function CalendarHost({
     window.addEventListener('anfeta_calendar_idle',resumeRefresh);
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('anfeta_data_refreshed',fastRefresh);window.addEventListener('online',fastRefresh);window.addEventListener('anfeta_calendar_refresh',fastRefresh);
-    return () => {stopped = true; manualSyncRef.current = null; if (statusClearTimerRef.current) { clearTimeout(statusClearTimerRef.current); statusClearTimerRef.current = null; } controller.abort(); if(enrichmentTimer)clearTimeout(enrichmentTimer); if(supabaseDeltaTimer)clearTimeout(supabaseDeltaTimer); if(deltaTimer)clearInterval(deltaTimer); window.removeEventListener('anfeta_data_refreshed',fastRefresh);window.removeEventListener('online',fastRefresh);window.removeEventListener('anfeta_calendar_refresh',fastRefresh);window.removeEventListener('anfeta_calendar_idle',resumeRefresh);document.removeEventListener('visibilitychange', onVisibility);};
+    return () => {stopped = true; manualSyncRef.current = null; setIncrementalSyncing(false); if (statusClearTimerRef.current) { clearTimeout(statusClearTimerRef.current); statusClearTimerRef.current = null; } controller.abort(); if(enrichmentTimer)clearTimeout(enrichmentTimer); if(supabaseDeltaTimer)clearTimeout(supabaseDeltaTimer); if(deltaTimer)clearInterval(deltaTimer); window.removeEventListener('anfeta_data_refreshed',fastRefresh);window.removeEventListener('online',fastRefresh);window.removeEventListener('anfeta_calendar_refresh',fastRefresh);window.removeEventListener('anfeta_calendar_idle',resumeRefresh);document.removeEventListener('visibilitychange', onVisibility);};
   }, [currentDate, currentUser, active]);
 
   useEffect(()=>{

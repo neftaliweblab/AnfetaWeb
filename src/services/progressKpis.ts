@@ -9,8 +9,12 @@ export function isFtfActivity(title: string) {
   const t = title || '';
   if (/(?<![\p{L}\p{Nd}_])(?:ftf|fftf)(?![\p{L}\p{Nd}_])/iu.test(t)) return true;
   if (!/(?<![\p{L}\p{Nd}_])ccale(?![\p{L}\p{Nd}_])/iu.test(t)) return false;
-  // Bracketed tool tags like [CCALE MMOVE ...] on client/project tasks are real work, not FTF reminders.
-  if (/\[[^\]]*\bccale\b[^\]]*\]/iu.test(t) && !/0000000|nnoti|mover al terminar/iu.test(t)) return false;
+  const hasExplicitFtfMarker = /0000000|nnoti|mover al terminar|recordatorio/iu.test(t);
+  if (hasExplicitFtfMarker) return true;
+  // Bracketed tool tags like [CCALE MMOVE ...] or hyphenated keyword chains like
+  // --PPANT-MMODA-CCALE-AANFE on client/project tasks are real work, not FTF reminders.
+  if (/\[[^\]]*\bccale\b[^\]]*\]/iu.test(t)) return false;
+  if (/(?:--?[a-z0-9]{3,}-|\b[a-z0-9]{3,}-)ccale\b|\bccale-[a-z0-9]{3,}\b/iu.test(t)) return false;
   return true;
 }
 export function isFtfReminder(activity:Pick<NotionCalendarActivity,'title'|'shortTitle'>){return isFtfActivity(activity.title)||isFtfActivity(activity.shortTitle);}
