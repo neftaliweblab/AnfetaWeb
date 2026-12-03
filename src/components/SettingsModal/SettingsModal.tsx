@@ -32,6 +32,10 @@ import {
 
   RefreshCw,
 
+  Columns2,
+
+  Rows2,
+
 } from "lucide-react";
 
 import {
@@ -127,6 +131,34 @@ export function SettingsModal({
   const [saveError,setSaveError]=useState(''),[saving,setSaving]=useState(false);
 
   const [modalSize, setModalSize] = useState<"small" | "medium" | "large">("medium");
+  const [settingsLayout, setSettingsLayout] = useState<"horizontal" | "vertical">(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("anfeta_settings_layout");
+        if (saved === "horizontal" || saved === "vertical") return saved;
+      } catch {}
+    }
+    return "horizontal";
+  });
+
+  const handleSettingsLayoutChange = (next: "horizontal" | "vertical") => {
+    setSettingsLayout(next);
+    try {
+      localStorage.setItem("anfeta_settings_layout", next);
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
 
   const [modalPosition, setModalPosition] = useState<ModalPositionMode>("below_bar");
   const [modalTopOffset, setModalTopOffset] = useState<number>(64);
@@ -660,7 +692,11 @@ export function SettingsModal({
     try {
       const previous = JSON.parse(localStorage.getItem("anfeta_settings") || "{}");
       localStorage.setItem("anfeta_settings", JSON.stringify({...previous, ...savedConfig}));
-      saveModalPositionConfig({mode: modalPosition, topOffset: modalTopOffset});
+      saveModalPositionConfig({
+        mode: modalPosition,
+        topOffset: modalTopOffset,
+        orientation: modalOrientation,
+      });
     } catch {
       setSaveError("Se guardó en el servidor, pero este navegador no permitió guardar las preferencias locales.");
       setSaving(false);
@@ -686,7 +722,7 @@ export function SettingsModal({
 
       <div
 
-        className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-start justify-center pt-6 sm:pt-8 overflow-y-auto p-4 select-none"
+        className="fixed inset-0 z-[260] bg-black/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 select-none"
 
         onClick={onClose}
 
@@ -695,10 +731,18 @@ export function SettingsModal({
       <div
 
         role="dialog" aria-modal="true" aria-labelledby="anfeta-settings-title"
-        className={`w-full max-h-[calc(100dvh-3rem)] flex flex-col bg-[#0F141A] border border-[#26323E] rounded-xl shadow-2xl overflow-hidden transition-all ${
-
-          modalSize === "small" ? "max-w-md" : modalSize === "large" ? "max-w-3xl" : "max-w-xl"
-
+        className={`w-full max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] sm:max-h-[calc(100dvh-32px)] flex flex-col bg-[#0F141A] border border-[#26323E] rounded-xl shadow-2xl overflow-hidden transition-all ${
+          settingsLayout === "horizontal"
+            ? modalSize === "small"
+              ? "lg:max-w-4xl"
+              : modalSize === "large"
+              ? "lg:max-w-6xl"
+              : "lg:max-w-5xl"
+            : modalSize === "small"
+            ? "max-w-md"
+            : modalSize === "large"
+            ? "max-w-3xl"
+            : "max-w-xl"
         }`}
 
         onClick={(e) => e.stopPropagation()}
@@ -707,7 +751,7 @@ export function SettingsModal({
 
         {/* Header */}
 
-        <div className="min-h-14 shrink-0 px-5 border-b border-[#26323E] flex items-center justify-between">
+        <div className="min-h-14 shrink-0 px-4 sm:px-5 border-b border-[#26323E] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 py-2 sm:py-0">
 
           <div className="flex items-center gap-2">
 
@@ -722,6 +766,40 @@ export function SettingsModal({
           </div>
 
           <div className="flex items-center gap-2">
+
+            <div
+              className="hidden lg:flex items-center rounded border border-[#253549] bg-[#111822] p-0.5 text-[9.5px] font-medium"
+              title="Cambiar orientación de la ventana de Configuración"
+            >
+              <button
+                type="button"
+                onClick={() => handleSettingsLayoutChange("vertical")}
+                aria-pressed={settingsLayout === "vertical"}
+                title="Vista vertical (1 columna)"
+                className={`flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                  settingsLayout === "vertical"
+                    ? "bg-[#0C4A6E] text-[#38BDF8] font-bold"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Rows2 className="w-3 h-3" />
+                <span>Vert</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSettingsLayoutChange("horizontal")}
+                aria-pressed={settingsLayout === "horizontal"}
+                title="Vista horizontal (2 columnas, menos altura vertical)"
+                className={`flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                  settingsLayout === "horizontal"
+                    ? "bg-[#0C4A6E] text-[#38BDF8] font-bold"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Columns2 className="w-3 h-3" />
+                <span>Horiz</span>
+              </button>
+            </div>
 
             <div className="flex items-center rounded border border-[#253549] bg-[#111822] p-0.5 text-[9.5px] font-mono">
 
@@ -792,6 +870,8 @@ export function SettingsModal({
             ]}
           />
           <p className="text-slate-400 leading-relaxed">Personaliza tu usuario, la posición de las ventanas y el acceso rápido.</p>
+          <div className={settingsLayout === "horizontal" ? "grid grid-cols-1 lg:grid-cols-2 gap-4 items-start" : "space-y-4"}>
+          <div className="space-y-4 min-w-0">
           {/* Identidad de Usuario en Windows */}
 
           <div className="space-y-1.5">
@@ -1033,7 +1113,9 @@ export function SettingsModal({
               </div>
             </div>
           </div>
+          </div>
 
+          <div className="space-y-4 min-w-0">
           {/* Complemento nativo Windows (Atajos Globales sin extensión) */}
           <CompanionHotkeysSection
             onRegisterSave={(fn) => {
@@ -1064,13 +1146,16 @@ export function SettingsModal({
             <p><strong>Ctrl+Shift+8</strong> abre, enfoca o minimiza ANFETA; <strong>Ctrl+Shift+9</strong> alterna Buscador ↔ Calendario y <strong>Alt+Shift+M</strong> avanza al siguiente módulo. Requiere instalar la extensión y mantener el navegador ejecutándose.</p>
 
             <div className="flex flex-wrap items-center gap-2">
-              <a href="/downloads/anfeta-hotkey.zip?v=1.1.6" download="anfeta-hotkey-1.1.6.zip" className="inline-block rounded bg-cyan-900 px-3 py-2 text-white">Descargar extensión v1.1.6</a>
+              <a href="/downloads/anfeta-hotkey.zip?v=1.1.10" download="anfeta-hotkey-1.1.10.zip" className="inline-block rounded bg-cyan-900 px-3 py-2 text-white">Descargar extensión v1.1.10</a>
               <HelpGuideLink slug="extension-navegador" label="Guía de instalación" className="py-1.5 px-2.5" />
             </div>
 
-            <details className="text-slate-300"><summary className="cursor-pointer">Cómo instalarla</summary><ol className="list-decimal pl-5 space-y-1 mt-2"><li>Descarga el ZIP nuevo (v1.1.6) y extráelo en una carpeta permanente. No lo cargues directamente desde el ZIP.</li><li>Abre la página de extensiones de Chrome, Edge o Brave y activa Modo de desarrollador.</li><li>Pulsa Cargar descomprimida y selecciona la carpeta que contiene manifest.json (si ya la tenías, reemplaza los archivos y pulsa Recargar).</li><li>En Atajos de extensiones, verifica la combinación asignada y el alcance Global.</li><li>Usa el mismo perfil que tu sesión de ANFETA. Si la PWA no se puede detectar, se abrirá una ventana Web dedicada.</li></ol></details>
+            <details className="text-slate-300"><summary className="cursor-pointer">Cómo instalarla</summary><ol className="list-decimal pl-5 space-y-1 mt-2"><li>Descarga el ZIP nuevo (v1.1.10) y extráelo en una carpeta permanente. No lo cargues directamente desde el ZIP.</li><li>Abre la página de extensiones de Chrome, Edge o Brave y activa Modo de desarrollador.</li><li>Pulsa Cargar descomprimida y selecciona la carpeta que contiene manifest.json (si ya la tenías, reemplaza los archivos y pulsa Recargar).</li><li>En Atajos de extensiones, verifica la combinación asignada y el alcance Global.</li><li>Usa el mismo perfil que tu sesión de ANFETA. Si la PWA no se puede detectar, se abrirá una ventana Web dedicada.</li></ol></details>
 
           </details>
+
+          </div>
+          </div>
 
           </section>
           <section id="settings-notion" hidden={settingsSection !== "notion"} className="space-y-4">
