@@ -50,6 +50,7 @@ import {
 import { MealBreakModal } from "../CalendarHost/MealBreakModal";
 import {
   MealBreakConfig,
+  canUseMealBreak,
   getMealBreakConfig,
   MEAL_BREAK_EVENT,
   formatHour12,
@@ -295,7 +296,7 @@ function PendientesColumnComponent({
   const [showGridConfig, setShowGridConfig] = useState(false);
 
   // Horario Especial / Comida
-  const isNeftali = normalizePerson(currentUser) === "Neftali";
+  const hasMealBreakOption = canUseMealBreak(currentUser);
   const [mealBreak, setMealBreak] = useState<MealBreakConfig>(() => getMealBreakConfig(currentUser));
   const [showMealModal, setShowMealModal] = useState(false);
 
@@ -1752,7 +1753,7 @@ function PendientesColumnComponent({
         <>
           <div className="flex items-center justify-between gap-1 flex-wrap">
             <div className="flex items-center gap-1 flex-wrap">
-              {showMealButton && isNeftali && (
+              {showMealButton && hasMealBreakOption && (
                 <button
                   type="button"
                   onClick={() => setShowMealModal(true)}
@@ -1980,7 +1981,7 @@ function PendientesColumnComponent({
     const currentBucketStart = Math.floor(currentTimeMinutes / gridInterval) * gridInterval;
 
     const slotsWithMeta = gridSlots.map((slot) => {
-      const isMealBreakSlot = isNeftali && mealBreak.enabled && (() => {
+      const isMealBreakSlot = hasMealBreakOption && mealBreak.enabled && (() => {
         const mealStart = mealBreak.startHour * 60 + (mealBreak.startMinute || 0);
         const mealEnd = mealBreak.endHour * 60 + (mealBreak.endMinute || 0);
         return slot.slotStart >= mealStart && slot.slotStart < mealEnd;

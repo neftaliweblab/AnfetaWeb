@@ -1,5 +1,5 @@
 "use client";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Utensils, X, Clock, Check, Sparkles } from "lucide-react";
 import {
   MealBreakConfig,
@@ -29,6 +29,16 @@ export function MealBreakModal({
   const [endHour, setEndHour] = useState(initialConfig.endHour);
   const [endMinute, setEndMinute] = useState(initialConfig.endMinute || 0);
   const [label, setLabel] = useState(initialConfig.label || "Horario Especial · Comida");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setEnabled(initialConfig.enabled);
+    setStartHour(initialConfig.startHour);
+    setStartMinute(initialConfig.startMinute || 0);
+    setEndHour(initialConfig.endHour);
+    setEndMinute(initialConfig.endMinute || 0);
+    setLabel(initialConfig.label || "Horario Especial · Comida");
+  }, [isOpen, initialConfig]);
 
   if (!isOpen) return null;
 

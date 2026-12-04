@@ -1,22 +1,51 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const Module = require('node:module');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-// Simular entorno y probar lógica de servicio de Horario Especial / Comida
-test('mealBreak: formato de hora 12h y valores predeterminados', () => {
-  // Lógica de formatHour12
-  function formatHour12(hour, minute = 0) {
-    const ampm = hour >= 12 ? 'PM' : 'AM';
-    const h12 = hour % 12 === 0 ? 12 : hour % 12;
-    const minStr = minute > 0 ? `:${minute.toString().padStart(2, '0')}` : ':00';
-    return `${h12}${minStr} ${ampm}`;
-  }
+const root = path.resolve(__dirname, '..').replace(/\\/g, '/');
+const ts = require(path.join(root, 'node_modules/typescript'));
+const origResolve = Module._resolveFilename;
+Module._resolveFilename = function (name, parent, ...rest) {
+  if (name.startsWith('@/')) name = path.join(root, 'src', name.slice(2));
+  return origResolve.call(this, name, parent, ...rest);
+};
+for (const ext of ['.ts', '.tsx']) {
+  Module._extensions[ext] = (mod, file) =>
+    mod._compile(
+      ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+        compilerOptions: {
+          module: ts.ModuleKind.CommonJS,
+          target: ts.ScriptTarget.ES2022,
+          esModuleInterop: true,
+        },
+      }).outputText,
+      file
+    );
+}
 
+const {
+  DEFAULT_MEAL_BREAK,
+  canUseMealBreak,
+  getMealBreakConfig,
+  formatHour12,
+} = require(root + '/src/services/mealBreakService.ts');
+const { resolvePersonMealBreak } = require(root + '/src/services/ftfDashboard.ts');
+
+test('mealBreak: formato de hora 12h y valores predeterminados', () => {
   assert.equal(formatHour12(13, 0), '1:00 PM');
   assert.equal(formatHour12(14, 0), '2:00 PM');
   assert.equal(formatHour12(13, 30), '1:30 PM');
   assert.equal(formatHour12(12, 0), '12:00 PM');
   assert.equal(formatHour12(8, 0), '8:00 AM');
   assert.equal(formatHour12(0, 0), '12:00 AM');
+
+  assert.equal(DEFAULT_MEAL_BREAK.enabled, true);
+  assert.equal(DEFAULT_MEAL_BREAK.startHour, 13);
+  assert.equal(DEFAULT_MEAL_BREAK.startMinute, 0);
+  assert.equal(DEFAULT_MEAL_BREAK.endHour, 14);
+  assert.equal(DEFAULT_MEAL_BREAK.endMinute, 0);
 });
 
 test('mealBreak: cálculo de posición y altura en canvas', () => {
@@ -37,22 +66,37 @@ test('mealBreak: cálculo de posición y altura en canvas', () => {
   assert.equal(height, 72, 'La altura para 1 hora a 72px/h debe ser 72px');
 });
 
-test('mealBreak: exclusividad de usuario para Neftali', () => {
-  function normalizePerson(input) {
-    if (!input) return 'Sin asignar';
-    const clean = input.trim().toLowerCase();
-    if (clean === 'neftali' || clean === 'neft') return 'Neftali';
-    return input;
-  }
+test('mealBreak: habilitado por defecto (1:00 PM – 2:00 PM) para Neftali y Edwin', () => {
+  assert.equal(canUseMealBreak('Neftali'), true);
+  assert.equal(canUseMealBreak('neftali'), true);
+  assert.equal(canUseMealBreak('nneft'), true);
+  assert.equal(canUseMealBreak('Edwin'), true);
+  assert.equal(canUseMealBreak('edwin'), true);
+  assert.equal(canUseMealBreak('eedwi'), true);
 
-  function isNeftaliUser(user) {
-    return normalizePerson(user) === 'Neftali';
-  }
+  assert.equal(canUseMealBreak('John'), false);
+  assert.equal(canUseMealBreak('Karla'), false);
 
-  assert.equal(isNeftaliUser('Neftali'), true);
-  assert.equal(isNeftaliUser('neftali'), true);
-  assert.equal(isNeftaliUser('neft'), true);
-  assert.equal(isNeftaliUser('John'), false);
-  assert.equal(isNeftaliUser('Karla'), false);
-  assert.equal(isNeftaliUser('Edwin'), false);
+  const edwinCfg = getMealBreakConfig('Edwin');
+  assert.equal(edwinCfg.enabled, true);
+  assert.equal(edwinCfg.startHour, 13);
+  assert.equal(edwinCfg.startMinute, 0);
+  assert.equal(edwinCfg.endHour, 14);
+  assert.equal(edwinCfg.endMinute, 0);
+
+  const johnCfg = getMealBreakConfig('John');
+  assert.equal(johnCfg.enabled, false);
+
+  const edwinFtfDefault = resolvePersonMealBreak('Edwin');
+  assert.deepEqual(edwinFtfDefault, { enabled: true, startHour: 13, startMinute: 0, endHour: 14, endMinute: 0 });
+
+  const edwinFtfCustom = resolvePersonMealBreak('Edwin', {
+    Edwin: { enabled: true, startHour: 14, startMinute: 30, endHour: 15, endMinute: 30 },
+  });
+  assert.deepEqual(edwinFtfCustom, { enabled: true, startHour: 14, startMinute: 30, endHour: 15, endMinute: 30 });
+
+  const edwinFtfDisabled = resolvePersonMealBreak('Edwin', {
+    Edwin: { enabled: false, startHour: 13, startMinute: 0, endHour: 14, endMinute: 0 },
+  });
+  assert.equal(edwinFtfDisabled, null);
 });

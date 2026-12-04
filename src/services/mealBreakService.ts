@@ -20,20 +20,25 @@ export const DEFAULT_MEAL_BREAK: MealBreakConfig = {
 
 const MEAL_BREAK_EVENT = "anfeta_meal_break_updated";
 
+export const MEAL_BREAK_USERS = new Set(["Neftali", "Edwin"]);
+
+export function canUseMealBreak(user: string): boolean {
+  return MEAL_BREAK_USERS.has(normalizePerson(user));
+}
+
 export function getMealBreakStorageKey(user: string): string {
   return `anfeta_meal_break_v1:${normalizePerson(user)}`;
 }
 
 /**
  * Obtiene la configuración de hora de comida para el usuario actual.
- * Por defecto solo está activo para "Neftali" según la solicitud.
+ * Por defecto está activo (1:00 PM – 2:00 PM) para "Neftali" y "Edwin".
  */
 export function getMealBreakConfig(currentUser: string): MealBreakConfig {
-  const normalized = normalizePerson(currentUser);
-  const isNeftali = normalized === "Neftali";
+  const hasMealBreak = canUseMealBreak(currentUser);
 
   if (typeof window === "undefined") {
-    return isNeftali ? DEFAULT_MEAL_BREAK : { ...DEFAULT_MEAL_BREAK, enabled: false };
+    return hasMealBreak ? DEFAULT_MEAL_BREAK : { ...DEFAULT_MEAL_BREAK, enabled: false };
   }
 
   try {
@@ -43,7 +48,7 @@ export function getMealBreakConfig(currentUser: string): MealBreakConfig {
       const parsed = JSON.parse(raw);
       if (typeof parsed === "object" && parsed !== null) {
         return {
-          enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : isNeftali,
+          enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : hasMealBreak,
           startHour: typeof parsed.startHour === "number" ? parsed.startHour : 13,
           startMinute: typeof parsed.startMinute === "number" ? parsed.startMinute : 0,
           endHour: typeof parsed.endHour === "number" ? parsed.endHour : 14,
@@ -54,8 +59,8 @@ export function getMealBreakConfig(currentUser: string): MealBreakConfig {
     }
   } catch {}
 
-  // Si no hay configuración guardada: activo por defecto para Neftali, inactivo para otros usuarios
-  return isNeftali ? DEFAULT_MEAL_BREAK : { ...DEFAULT_MEAL_BREAK, enabled: false };
+  // Si no hay configuración guardada: activo por defecto para Neftali y Edwin, inactivo para otros usuarios
+  return hasMealBreak ? DEFAULT_MEAL_BREAK : { ...DEFAULT_MEAL_BREAK, enabled: false };
 }
 
 /**

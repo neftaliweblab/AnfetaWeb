@@ -92,6 +92,7 @@ import { Utensils, Settings2, ArrowDownToLine, CheckSquare, X, Clock } from "luc
 import { MealBreakModal } from "./MealBreakModal";
 import {
   MealBreakConfig,
+  canUseMealBreak,
   getMealBreakConfig,
   formatHour12,
   MEAL_BREAK_EVENT,
@@ -277,8 +278,8 @@ export function CalendarHost({
   const [showCreate, setShowCreate] = useState(false);
   const [durationProposal,setDurationProposal]=useState<any[]|undefined>();
 
-  // Horario Especial / Comida (Configurable para el usuario)
-  const isNeftali = normalizePerson(currentUser) === "Neftali";
+  // Horario Especial / Comida (Configurable para Neftali y Edwin)
+  const hasMealBreakOption = canUseMealBreak(currentUser);
   const [mealBreak, setMealBreak] = useState<MealBreakConfig>(() => getMealBreakConfig(currentUser));
   const [showMealModal, setShowMealModal] = useState(false);
 
@@ -1868,7 +1869,7 @@ export function CalendarHost({
         pixelsPerHour={pixelsPerHour}
         gridInterval={gridInterval} onGridInterval={handleGridIntervalChange}
         displayControls={<>
-          {isNeftali && (
+          {hasMealBreakOption && (
             <button
               type="button"
               onClick={() => setShowMealModal(true)}
@@ -1996,7 +1997,7 @@ export function CalendarHost({
                 </div>
               )}
               {/* Indicador de Horario Especial / Comida en la regla de horas */}
-              {isNeftali && mealBreak.enabled && (() => {
+              {hasMealBreakOption && mealBreak.enabled && (() => {
                 const startMin = mealBreak.startHour * 60 + (mealBreak.startMinute || 0);
                 const endMin = mealBreak.endHour * 60 + (mealBreak.endMinute || 0);
                 const railTop = Math.max(0, ((startMin - 8 * 60) / 60) * pixelsPerHour);
@@ -2111,8 +2112,8 @@ export function CalendarHost({
                       style={{ height: `${canvasHeight}px`,backgroundColor:columnIndex%2?'color-mix(in srgb, var(--anfeta-calendar-bg) 92%, #4338ca 8%)':'color-mix(in srgb, var(--anfeta-calendar-bg) 96%, #0284c7 4%)' }}
                     >
                       <CalendarHourGrid pixelsPerHour={pixelsPerHour} interval={gridInterval}/>
-                      {/* Franja visual de Horario Especial / Comida (Configurable para Neftali) */}
-                      {mealBreak.enabled && normalizePerson(person) === normalizePerson(currentUser) && isNeftali && (() => {
+                      {/* Franja visual de Horario Especial / Comida (Configurable para Neftali y Edwin) */}
+                      {mealBreak.enabled && normalizePerson(person) === normalizePerson(currentUser) && hasMealBreakOption && (() => {
                         const startMin = mealBreak.startHour * 60 + (mealBreak.startMinute || 0);
                         const endMin = mealBreak.endHour * 60 + (mealBreak.endMinute || 0);
                         const mealTop = Math.max(0, ((startMin - 8 * 60) / 60) * pixelsPerHour);

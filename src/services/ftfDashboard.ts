@@ -100,7 +100,7 @@ export function resolvePersonMealBreak(
   const norm = normalizePerson(personName);
   const custom = mealBreaksByPerson?.[norm];
   if (custom) return custom.enabled ? custom : null;
-  if (norm === 'Neftali') {
+  if (norm === 'Neftali' || norm === 'Edwin') {
     return { enabled: true, startHour: 13, startMinute: 0, endHour: 14, endMinute: 0 };
   }
   return null;
