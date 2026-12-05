@@ -91,9 +91,12 @@ import { anfetaSync } from '@/lib/anfetaBroadcastSync';
 import { Utensils, Settings2, ArrowDownToLine, CheckSquare, X, Clock } from "lucide-react";
 import { MealBreakModal } from "./MealBreakModal";
 import {
+  DEFAULT_MEAL_BREAK,
   MealBreakConfig,
   canUseMealBreak,
   getMealBreakConfig,
+  getMealBreakStorageKey,
+  resolveTeamMealBreak,
   formatHour12,
   MEAL_BREAK_EVENT,
 } from "@/services/mealBreakService";
@@ -278,25 +281,56 @@ export function CalendarHost({
   const [showCreate, setShowCreate] = useState(false);
   const [durationProposal,setDurationProposal]=useState<any[]|undefined>();
 
-  // Horario Especial / Comida (Configurable para Neftali y Edwin)
+  // Horario Especial / Comida (Configurable para Neftali y Edwin; visible en columnas del equipo)
+  const normCurrentUser = normalizePerson(currentUser);
   const hasMealBreakOption = canUseMealBreak(currentUser);
+  const canEditOtherMealBreaks = normCurrentUser === "Neftali" || normCurrentUser === "John";
   const [mealBreak, setMealBreak] = useState<MealBreakConfig>(() => getMealBreakConfig(currentUser));
+  const [teamMealBreaks, setTeamMealBreaks] = useState<Record<string, Partial<MealBreakConfig>>>({});
   const [showMealModal, setShowMealModal] = useState(false);
+  const [mealModalUser, setMealModalUser] = useState<string>(currentUser);
 
   useEffect(() => {
     setMealBreak(getMealBreakConfig(currentUser));
+    setMealModalUser(currentUser);
   }, [currentUser]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/data?type=meal-breaks", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.mealBreaks || typeof data.mealBreaks !== "object") return;
+        const map = data.mealBreaks as Record<string, Partial<MealBreakConfig>>;
+        setTeamMealBreaks(map);
+        const serverSelf = map[normCurrentUser];
+        if (serverSelf && typeof window !== "undefined") {
+          const hasLocal = Boolean(localStorage.getItem(getMealBreakStorageKey(currentUser)));
+          if (!hasLocal) {
+            const merged = resolveTeamMealBreak(currentUser, map);
+            if (merged) setMealBreak(merged);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, normCurrentUser]);
 
   useEffect(() => {
     const onMealBreakUpdate = (e: Event) => {
       const detail = (e as CustomEvent)?.detail;
-      if (!detail || detail.user === normalizePerson(currentUser)) {
+      if (detail?.user && detail?.config) {
+        setTeamMealBreaks((prev) => ({ ...prev, [detail.user]: detail.config }));
+      }
+      if (!detail || detail.user === normCurrentUser) {
         setMealBreak(getMealBreakConfig(currentUser));
       }
     };
     window.addEventListener(MEAL_BREAK_EVENT, onMealBreakUpdate);
     return () => window.removeEventListener(MEAL_BREAK_EVENT, onMealBreakUpdate);
-  }, [currentUser]);
+  }, [currentUser, normCurrentUser]);
   const mutationVersion = React.useRef(0);
   const pending = React.useRef(new Set<string>());
   const [,setSaveRevision]=useState(0);
@@ -1872,7 +1906,10 @@ export function CalendarHost({
           {hasMealBreakOption && (
             <button
               type="button"
-              onClick={() => setShowMealModal(true)}
+              onClick={() => {
+                setMealModalUser(currentUser);
+                setShowMealModal(true);
+              }}
               className={`flex items-center gap-1.5 rounded border px-2 py-1 text-xs transition-all cursor-pointer font-sans ${
                 mealBreak.enabled
                   ? "bg-amber-950/70 border-amber-500/60 text-amber-300 shadow-[0_0_8px_rgba(245,158,11,0.25)] hover:bg-amber-900/60"
@@ -2112,52 +2149,110 @@ export function CalendarHost({
                       style={{ height: `${canvasHeight}px`,backgroundColor:columnIndex%2?'color-mix(in srgb, var(--anfeta-calendar-bg) 92%, #4338ca 8%)':'color-mix(in srgb, var(--anfeta-calendar-bg) 96%, #0284c7 4%)' }}
                     >
                       <CalendarHourGrid pixelsPerHour={pixelsPerHour} interval={gridInterval}/>
-                      {/* Franja visual de Horario Especial / Comida (Configurable para Neftali y Edwin) */}
-                      {mealBreak.enabled && normalizePerson(person) === normalizePerson(currentUser) && hasMealBreakOption && (() => {
-                        const startMin = mealBreak.startHour * 60 + (mealBreak.startMinute || 0);
-                        const endMin = mealBreak.endHour * 60 + (mealBreak.endMinute || 0);
+                      {/* Franja visual de Horario Especial / Comida (Visible en columna de Neftali y Edwin) */}
+                      {(() => {
+                        const normPerson = normalizePerson(person);
+                        const isOwnCol = normPerson === normCurrentUser;
+                        const personMealBreak = isOwnCol
+                          ? (hasMealBreakOption ? mealBreak : null)
+                          : resolveTeamMealBreak(person, teamMealBreaks);
+                        if (!personMealBreak?.enabled) return null;
+
+                        const startMin = personMealBreak.startHour * 60 + (personMealBreak.startMinute || 0);
+                        const endMin = personMealBreak.endHour * 60 + (personMealBreak.endMinute || 0);
+                        if (endMin <= startMin) return null;
                         const mealTop = Math.max(0, ((startMin - 8 * 60) / 60) * pixelsPerHour);
                         const mealHeight = Math.max(28, ((endMin - startMin) / 60) * pixelsPerHour);
+                        const canAdjust = isOwnCol || canEditOtherMealBreaks;
+                        const timeRangeText = `${formatHour12(personMealBreak.startHour, personMealBreak.startMinute)} – ${formatHour12(personMealBreak.endHour, personMealBreak.endMinute)}`;
+
+                        const hasOverlappingCard = positioned.some(({ activity: act }) => {
+                          if (!act.start || !act.end) return false;
+                          const aStart = mexicoMinutes(act.start);
+                          const aEnd = mexicoMinutes(act.end);
+                          return aEnd > startMin && aStart < endMin;
+                        });
 
                         return (
-                          <div
-                            style={{
-                              top: `${mealTop}px`,
-                              height: `${mealHeight}px`,
-                            }}
-                            className="absolute inset-x-0 z-5 pointer-events-none border-y-2 border-dashed border-amber-500/60 bg-gradient-to-r from-amber-950/45 via-orange-950/30 to-amber-950/45 backdrop-blur-[1px] select-none flex items-center justify-between px-2.5 shadow-[inset_0_0_15px_rgba(245,158,11,0.12)]"
-                          >
-                            <div className="flex items-center gap-2 pointer-events-auto">
-                              <div className="w-6 h-6 rounded-md bg-amber-500/25 border border-amber-500/40 flex items-center justify-center text-amber-300 shadow-[0_0_8px_rgba(245,158,11,0.25)] shrink-0">
-                                <Utensils className="w-3.5 h-3.5 text-amber-400" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-[11px] font-bold text-amber-200 tracking-wide font-sans">
-                                    {mealBreak.label}
-                                  </span>
-                                  <span className="text-[9px] font-mono font-bold bg-amber-500/25 text-amber-300 px-1.5 py-0.2 rounded border border-amber-500/40">
-                                    {formatHour12(mealBreak.startHour, mealBreak.startMinute)} – {formatHour12(mealBreak.endHour, mealBreak.endMinute)}
-                                  </span>
-                                </div>
-                                <div className="text-[9.5px] text-amber-400/80 font-sans truncate">
-                                  Horario especial reservado · Pausa de comida
-                                </div>
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setShowMealModal(true);
+                          <>
+                            <div
+                              style={{
+                                top: `${mealTop}px`,
+                                height: `${mealHeight}px`,
                               }}
-                              className="pointer-events-auto shrink-0 ml-2 px-2 py-1 rounded-md bg-amber-950/85 hover:bg-amber-900 border border-amber-600/60 text-[10px] text-amber-200 transition-colors cursor-pointer flex items-center gap-1 shadow-xs"
-                              title="Configurar horario de comida"
+                              className="absolute inset-x-0 z-5 pointer-events-none border-y-2 border-dashed border-amber-500/60 bg-gradient-to-r from-amber-950/45 via-orange-950/30 to-amber-950/45 backdrop-blur-[1px] select-none flex items-center justify-between px-2.5 shadow-[inset_0_0_15px_rgba(245,158,11,0.12)]"
                             >
-                              <Settings2 className="w-3 h-3 text-amber-300" />
-                              <span>Ajustar</span>
-                            </button>
-                          </div>
+                              <div className="flex items-center gap-2 pointer-events-auto min-w-0">
+                                <div className="w-6 h-6 rounded-md bg-amber-500/25 border border-amber-500/40 flex items-center justify-center text-amber-300 shadow-[0_0_8px_rgba(245,158,11,0.25)] shrink-0">
+                                  <Utensils className="w-3.5 h-3.5 text-amber-400" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-[11px] font-bold text-amber-200 tracking-wide font-sans">
+                                      {personMealBreak.label}
+                                    </span>
+                                    <span className="text-[9px] font-mono font-bold bg-amber-500/25 text-amber-300 px-1.5 py-0.2 rounded border border-amber-500/40">
+                                      {timeRangeText}
+                                    </span>
+                                  </div>
+                                  <div className="text-[9.5px] text-amber-400/80 font-sans truncate">
+                                    Horario especial reservado · Pausa de comida
+                                  </div>
+                                </div>
+                              </div>
+                              {canAdjust && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setMealModalUser(normPerson);
+                                    setShowMealModal(true);
+                                  }}
+                                  className="pointer-events-auto shrink-0 ml-2 px-2 py-1 rounded-md bg-amber-950/85 hover:bg-amber-900 border border-amber-600/60 text-[10px] text-amber-200 transition-colors cursor-pointer flex items-center gap-1 shadow-xs"
+                                  title={`Configurar horario de comida de ${normPerson}`}
+                                >
+                                  <Settings2 className="w-3 h-3 text-amber-300" />
+                                  <span>Ajustar</span>
+                                </button>
+                              )}
+                            </div>
+
+                            {hasOverlappingCard && (
+                              <div
+                                style={{
+                                  top: `${mealTop}px`,
+                                  height: `${mealHeight}px`,
+                                }}
+                                className="absolute inset-x-0 z-25 pointer-events-none border-y border-dashed border-amber-400/75"
+                              >
+                                <div className="flex justify-end px-1.5 pt-0.5">
+                                  {canAdjust ? (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setMealModalUser(normPerson);
+                                        setShowMealModal(true);
+                                      }}
+                                      className="pointer-events-auto inline-flex items-center gap-1 rounded-md border border-amber-400/70 bg-amber-950/90 hover:bg-amber-900 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-200 shadow-md backdrop-blur-xs cursor-pointer"
+                                      title={`${personMealBreak.label} (${timeRangeText}) · Clic para ajustar`}
+                                    >
+                                      <Utensils className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                                      <span>Comida {timeRangeText}</span>
+                                    </button>
+                                  ) : (
+                                    <span
+                                      className="inline-flex items-center gap-1 rounded-md border border-amber-400/70 bg-amber-950/90 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-200 shadow-md backdrop-blur-xs"
+                                      title={`${personMealBreak.label} (${timeRangeText})`}
+                                    >
+                                      <Utensils className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                                      <span>Comida {timeRangeText}</span>
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                          </>
                         );
                       })()}
                       {dragPreview && dragPreview.person === person && (() => {
@@ -2524,11 +2619,21 @@ export function CalendarHost({
 
       {showMealModal && (
         <MealBreakModal
-          currentUser={currentUser}
-          config={mealBreak}
+          currentUser={mealModalUser}
+          config={
+            normalizePerson(mealModalUser) === normCurrentUser
+              ? mealBreak
+              : resolveTeamMealBreak(mealModalUser, teamMealBreaks) || DEFAULT_MEAL_BREAK
+          }
           isOpen={showMealModal}
           onClose={() => setShowMealModal(false)}
-          onSaved={(updated) => setMealBreak(updated)}
+          onSaved={(updated) => {
+            const normTarget = normalizePerson(mealModalUser);
+            setTeamMealBreaks((prev) => ({ ...prev, [normTarget]: updated }));
+            if (normTarget === normCurrentUser) {
+              setMealBreak(updated);
+            }
+          }}
         />
       )}
     </div>

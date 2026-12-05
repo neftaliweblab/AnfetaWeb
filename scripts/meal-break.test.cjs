@@ -29,6 +29,7 @@ const {
   DEFAULT_MEAL_BREAK,
   canUseMealBreak,
   getMealBreakConfig,
+  resolveTeamMealBreak,
   formatHour12,
 } = require(root + '/src/services/mealBreakService.ts');
 const { resolvePersonMealBreak } = require(root + '/src/services/ftfDashboard.ts');
@@ -99,4 +100,24 @@ test('mealBreak: habilitado por defecto (1:00 PM – 2:00 PM) para Neftali y Edw
     Edwin: { enabled: false, startHour: 13, startMinute: 0, endHour: 14, endMinute: 0 },
   });
   assert.equal(edwinFtfDisabled, null);
+
+  // Visibilidad en columna del equipo para otros usuarios (ej. Neftali viendo la columna de Edwin)
+  const teamEdwinDefault = resolveTeamMealBreak('Edwin', {});
+  assert.equal(teamEdwinDefault?.enabled, true);
+  assert.equal(teamEdwinDefault?.startHour, 13);
+  assert.equal(teamEdwinDefault?.endHour, 14);
+
+  const teamEdwinCustom = resolveTeamMealBreak('Edwin', {
+    Edwin: { enabled: true, startHour: 14, startMinute: 0, endHour: 15, endMinute: 0, label: 'Comida Edwin' },
+  });
+  assert.equal(teamEdwinCustom?.startHour, 14);
+  assert.equal(teamEdwinCustom?.endHour, 15);
+  assert.equal(teamEdwinCustom?.label, 'Comida Edwin');
+
+  const teamEdwinDisabled = resolveTeamMealBreak('Edwin', {
+    Edwin: { enabled: false, startHour: 13, startMinute: 0, endHour: 14, endMinute: 0 },
+  });
+  assert.equal(teamEdwinDisabled?.enabled, false);
+
+  assert.equal(resolveTeamMealBreak('John', {}), null);
 });

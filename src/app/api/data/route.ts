@@ -775,6 +775,19 @@ async function GETLive(req: NextRequest, previous?:any, bootstrap=false, verifie
         return NextResponse.json({...buildFtfDashboard(actor,day,people,combinedActivities,state.values?.receipts?.ftfCompletions||{},new Date(),presence,mealBreaks,ftfBlockTimesByPerson),warning,automation:await ftfJobHealth(settings,day)},{headers:{'Cache-Control':'no-store'}});
       }catch(error){return NextResponse.json({error:error instanceof Error?error.message:'No se pudo comprobar el FTF del equipo.'},{status:502});}
     }
+    if (type === 'meal-breaks') {
+      try {
+        const settings = getSettings();
+        const store = await readFtfStore<Record<string, MealBreakWindow & { label?: string }>>(
+          settings,
+          'ftf:meal-breaks',
+          readLocalJson<Record<string, MealBreakWindow & { label?: string }>>('meal_breaks.json', {})
+        );
+        return NextResponse.json({ mealBreaks: store || {} }, { headers: { 'Cache-Control': 'no-store' } });
+      } catch {
+        return NextResponse.json({ mealBreaks: {} }, { headers: { 'Cache-Control': 'no-store' } });
+      }
+    }
     if (type === 'review-notifications') {
       try {
         const settings = getSettings();
@@ -4093,12 +4106,13 @@ async function POSTLive(req: NextRequest) {
         throw new Error('No puedes modificar el horario de comida de otro colaborador.');
       }
       const cfg = payload.config || {};
-      const entry: MealBreakWindow = {
+      const entry: MealBreakWindow & { label?: string } = {
         enabled: Boolean(cfg.enabled),
         startHour: Number.isFinite(Number(cfg.startHour)) ? Math.max(0, Math.min(23, Math.trunc(Number(cfg.startHour)))) : 13,
         startMinute: Number.isFinite(Number(cfg.startMinute)) ? Math.max(0, Math.min(59, Math.trunc(Number(cfg.startMinute)))) : 0,
         endHour: Number.isFinite(Number(cfg.endHour)) ? Math.max(0, Math.min(23, Math.trunc(Number(cfg.endHour)))) : 14,
         endMinute: Number.isFinite(Number(cfg.endMinute)) ? Math.max(0, Math.min(59, Math.trunc(Number(cfg.endMinute)))) : 0,
+        ...(typeof cfg.label === 'string' && cfg.label.trim() ? { label: cfg.label.trim().slice(0, 40) } : {}),
       };
       const ftfSettings = getSettings();
       const store = await readFtfStore<Record<string, MealBreakWindow>>(

@@ -302,6 +302,9 @@ export function parseRecipients(raw: string | undefined): string[] {
 export async function deliverHtmlEmail(
   params: EmailTransportConfig & { subject: string; html: string; idempotencyKey?: string }
 ): Promise<FtfEmailDeliveryResult> {
+  const smtpDisabled=process.env.ANFETA_DISABLE_SMTP==='1';
+  if(smtpDisabled&&!params.apiKey?.trim())return {ok:false,skipped:true,reason:'Este alojamiento no permite SMTP directo. El envío por Gmail se ejecuta desde GitHub Actions (ANFETA Render scheduled jobs).'};
+
   const recipients = parseRecipients(params.to);
   if (recipients.length === 0) {
     return {
@@ -313,8 +316,6 @@ export async function deliverHtmlEmail(
 
   const smtpUser = String(params.smtpUser || '').trim();
   const smtpPass = String(params.smtpPass || '').trim();
-  const smtpDisabled=process.env.ANFETA_DISABLE_SMTP==='1';
-  if(smtpDisabled&&!params.apiKey?.trim())return {ok:false,skipped:true,reason:'Este alojamiento no permite SMTP. El envío por Gmail está preparado en el trabajador externo de GitHub.'};
   if (!smtpDisabled && smtpUser && smtpPass) {
     try {
       const nodemailer = await import('nodemailer');

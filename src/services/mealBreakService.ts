@@ -26,6 +26,28 @@ export function canUseMealBreak(user: string): boolean {
   return MEAL_BREAK_USERS.has(normalizePerson(user));
 }
 
+export function resolveTeamMealBreak(
+  personName: string,
+  serverMealBreaks?: Record<string, Partial<MealBreakConfig>>
+): MealBreakConfig | null {
+  const norm = normalizePerson(personName);
+  const saved = serverMealBreaks?.[norm];
+  if (saved && typeof saved === "object") {
+    return {
+      enabled: typeof saved.enabled === "boolean" ? saved.enabled : canUseMealBreak(norm),
+      startHour: typeof saved.startHour === "number" ? saved.startHour : 13,
+      startMinute: typeof saved.startMinute === "number" ? saved.startMinute : 0,
+      endHour: typeof saved.endHour === "number" ? saved.endHour : 14,
+      endMinute: typeof saved.endMinute === "number" ? saved.endMinute : 0,
+      label: typeof saved.label === "string" && saved.label.trim() ? saved.label : DEFAULT_MEAL_BREAK.label,
+    };
+  }
+  if (canUseMealBreak(norm)) {
+    return DEFAULT_MEAL_BREAK;
+  }
+  return null;
+}
+
 export function getMealBreakStorageKey(user: string): string {
   return `anfeta_meal_break_v1:${normalizePerson(user)}`;
 }
