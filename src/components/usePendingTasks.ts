@@ -54,7 +54,7 @@ export function usePendingTasks(user:string,authenticated:boolean){
   const [tasks,setTasks]=useState<PendingTaskItem[]>([]),[error,setError]=useState('');
   const current=useRef<PendingTaskItem[]>([]),enqueue=useRef<(op:PendingOperation)=>void>(()=>{});
   useEffect(()=>{
-    let active=true,busy=false;let journal:PendingOperation[]=[];let confirmedRevision=-1;
+    let active=true,busy=false,holdAutoRetry=false;let journal:PendingOperation[]=[];let confirmedRevision=-1;
     const key='anfeta-pending-v2:'+user;
     current.current=[];setTasks([]);setError('');
     if(!authenticated||!user){enqueue.current=()=>{};return;}
@@ -98,6 +98,8 @@ export function usePendingTasks(user:string,authenticated:boolean){
             const r=await fetch('/api/data',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'save-pendientes',payload:items,expectedRevision:remote.revision})}),data=await r.json();
             if(!active)return;
             if(!r.ok||!data.success){
+              const status=Number(r.status)||0;
+              if(status>=400&&status<500&&status!==409){holdAutoRetry=true;throw Error(data.error||'No se confirmó el guardado.');}
               if(/cambi|revision|conflict|guardando/i.test(data.error||'')&&attempt<2)continue;
               throw Error(data.error||'No se confirmó el guardado.');
             }
@@ -106,7 +108,7 @@ export function usePendingTasks(user:string,authenticated:boolean){
             if(op.remove?.some(id=>data.items.some((item:any)=>item.id===id)))throw Error('El servidor no confirmó el borrado.');
             if(op.patch&&!data.items.some((item:any)=>item.id===op.id&&patchMatchesItem(item,op.patch)))throw Error('El servidor no confirmó la edición.');
             if(op.patches?.length&&!op.patches.every(entry=>data.items.some((item:any)=>item.id===entry.id&&patchMatchesItem(item,entry.patch))))throw Error('El servidor no confirmó los cambios en lote.');
-            confirmedRevision=data.revision;remote={items:data.items,revision:data.revision};confirmed=true;
+            confirmedRevision=data.revision;remote={items:data.items,revision:data.revision};confirmed=true;holdAutoRetry=false;
             const touchedFtf = (op.id && data.items.some((it:any) => it.id === op.id && isFtfPendingBlock(it)))
               || (op.item && isFtfPendingBlock(op.item));
             if(touchedFtf) {
@@ -127,20 +129,21 @@ export function usePendingTasks(user:string,authenticated:boolean){
       }
       finally{busy=false;}
     };
-    enqueue.current=op=>{journal.push(op);publish(applyPendingOperation(current.current,op));persist();void sync();};
-    const retry=()=>{if(typeof document==='undefined'||!document.hidden)void sync();};
-    const timer=setInterval(retry,45000);
-    window.addEventListener('focus',retry);
-    window.addEventListener('online',retry);
-    window.addEventListener('anfeta_retry_pending',retry);
+    enqueue.current=op=>{holdAutoRetry=false;journal.push(op);publish(applyPendingOperation(current.current,op));persist();void sync();};
+    const autoRetry=()=>{if(holdAutoRetry)return;if(typeof document==='undefined'||!document.hidden)void sync();};
+    const manualRetry=()=>{holdAutoRetry=false;if(typeof document==='undefined'||!document.hidden)void sync();};
+    const timer=setInterval(autoRetry,45000);
+    window.addEventListener('focus',autoRetry);
+    window.addEventListener('online',autoRetry);
+    window.addEventListener('anfeta_retry_pending',manualRetry);
     void sync();
     return()=>{
       active=false;
       enqueue.current=()=>{};
       clearInterval(timer);
-      window.removeEventListener('focus',retry);
-      window.removeEventListener('online',retry);
-      window.removeEventListener('anfeta_retry_pending',retry);
+      window.removeEventListener('focus',autoRetry);
+      window.removeEventListener('online',autoRetry);
+      window.removeEventListener('anfeta_retry_pending',manualRetry);
     };
   },[user,authenticated]);
 
