@@ -65,6 +65,7 @@ import {requireActor,assertSameOrigin} from '@/services/serverAuth';
 import {isReviewer} from '@/services/activityPermissions';
 import {loadLiveFinance} from '@/services/notionFinance';
 import {financeRowsForDay} from '@/services/calendarFinance';
+import { describePendingList, MAX_PENDING_PATCH_BYTES } from '@/lib/pendingListLimits';
 import {
   FIXED_FTF_BLOCK_ID,
   FIXED_FTF_FINAL_BLOCK_ID,
@@ -2153,7 +2154,7 @@ async function POSTLive(req: NextRequest) {
     if (action !== "test-notion-token" && action !== "test-dropbox-token") {
       actor = await requireActor(req);
     }
-    const payload={...(body.payload || {}),currentUser:actor};
+    const payload:any=Array.isArray(body.payload)?body.payload:{...(body.payload || {}),currentUser:actor};
     if(action==='notion-page-states'){
       const ids=[...new Set<string>((Array.isArray(payload.ids)?payload.ids:[]).map((id:any)=>cleanPageId(String(id))))];
       if(ids.length>4||ids.some(id=>!/^[a-f0-9]{32}$/.test(id)))throw Error('Consulta hasta cuatro IDs de Notion válidos.');
@@ -3115,7 +3116,13 @@ async function POSTLive(req: NextRequest) {
     }
 
     if (action === "save-pendientes") {
-      if (!Array.isArray(payload) || payload.length > 500) throw new Error('Lista de pendientes inválida.');
+      const pendingList = describePendingList(payload);
+      if (pendingList.problem) {
+        return NextResponse.json(
+          { error: pendingList.problem, count: pendingList.count, activeCount: pendingList.activeCount },
+          { status: 422 }
+        );
+      }
       const settings = getSettings();
       const actor = await requireActor(req);
       const normActor = normalizePerson(actor);
@@ -3161,7 +3168,7 @@ async function POSTLive(req: NextRequest) {
       // Registrar IDs eliminados definitivamente para que semillas o tareas cruzadas no se restauren solas
       const previousState = await readUserState(settings, actor);
       const previousTasks: any[] = Array.isArray(previousState.values?.pendingTasks) ? previousState.values.pendingTasks : [];
-      const currentIds = new Set(sanitized.map((t: any) => t.id));
+      const currentIds = new Set<string>(sanitized.map((t: any) => t.id));
       const newlyRemovedIds = [
         ...previousTasks.map((t: any) => t?.id).filter((id: any) => typeof id === 'string' && !currentIds.has(id)),
         ...(Array.isArray(body.removedIds) ? body.removedIds.filter((id: any) => typeof id === 'string') : []),
@@ -3175,7 +3182,27 @@ async function POSTLive(req: NextRequest) {
         ),
       };
 
-      const state = await updateUserState(settings, actor, { pendingTasks: sanitized, receipts: nextReceipts }, body.expectedRevision);
+      const pendingPatch = { pendingTasks: sanitized, receipts: nextReceipts };
+      if (Buffer.byteLength(JSON.stringify(pendingPatch)) > MAX_PENDING_PATCH_BYTES) {
+        return NextResponse.json(
+          { error: `Lista de pendientes inválida (${pendingList.count} elementos).`, count: pendingList.count, activeCount: pendingList.activeCount },
+          { status: 422 }
+        );
+      }
+      let state;
+      try {
+        state = await updateUserState(settings, actor, pendingPatch, body.expectedRevision);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        const status = typeof error === 'object' && error && 'status' in error ? Number((error as { status?: number }).status) : 0;
+        if (status === 422 || /invalid_pending|invalid_patch|excede el tamaño/i.test(message)) {
+          return NextResponse.json(
+            { error: `Lista de pendientes inválida (${pendingList.count} elementos).`, count: pendingList.count, activeCount: pendingList.activeCount },
+            { status: 422 }
+          );
+        }
+        throw error;
+      }
 
       // Si el usuario marcó/desmarcó bloques FTF hoy: FTF inicial NO cierra calificación, FTF final (17:30) sí registra cierre
       try {

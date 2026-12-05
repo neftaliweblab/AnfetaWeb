@@ -2,6 +2,7 @@ const fs=require('fs'),path=require('path'),Module=require('module'),assert=requ
 const root=path.resolve(__dirname,'..'),resolve=Module._resolveFilename;
 Module._resolveFilename=function(name,parent,...rest){if(name.startsWith('@/'))name=path.join(root,'src',name.slice(2));return resolve.call(this,name,parent,...rest);};
 Module._extensions['.ts']=(m,p)=>m._compile(ts.transpileModule(fs.readFileSync(p,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,p);
+const nodeRequire=require;
 const ops=require('../src/lib/pendingOperations.ts');
 const code=ts.transpileModule(fs.readFileSync(root+'/src/components/usePendingTasks.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const data=new Map(),storage={getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key),key:index=>[...data.keys()][index],get length(){return data.size;}};
@@ -20,7 +21,7 @@ const fetchMock=async(_url,init={})=>{
 function mount(user){
  const effects=[],states=[],events=new Map();let index=0;
  const react={useState:initial=>{const at=index++;states[at]=initial;return [initial,value=>{states[at]=typeof value==='function'?value(states[at]):value;}];},useRef:initial=>({current:initial}),useCallback:fn=>fn,useEffect:fn=>effects.push(fn)};
- const exports={};vm.runInNewContext(code,{exports,require:name=>name==='react'?react:ops,fetch:fetchMock,localStorage:storage,crypto:{randomUUID},Date,Error,window:{addEventListener:(name,fn)=>events.set(name,fn),removeEventListener:name=>events.delete(name)}});
+ const exports={};vm.runInNewContext(code,{exports,require:name=>name==='react'?react:nodeRequire(name),fetch:fetchMock,localStorage:storage,crypto:{randomUUID},Date,Error,setInterval,clearInterval,window:{addEventListener:(name,fn)=>events.set(name,fn),removeEventListener:name=>events.delete(name),dispatchEvent(){}}});
  const api=exports.usePendingTasks(user,true),cleanups=effects.map(fn=>fn());
  return {api,states,retry:()=>events.get('anfeta_retry_pending')?.(),close:()=>cleanups.forEach(fn=>fn?.())};
 }
