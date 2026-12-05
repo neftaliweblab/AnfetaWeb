@@ -15,7 +15,7 @@ export function uniqueIndex(rows:any[]){
   return [...out.values()];
 }
 export async function queryAnfetaIndex(settings:CalendarSettings,since?:string){
- const controller=new AbortController(),deadline=AbortSignal.timeout(90000),signal=AbortSignal.any([controller.signal,deadline,...(settings.notionSignal?[settings.notionSignal]:[])]);
+ const controller=new AbortController(),deadline=AbortSignal.timeout(140000),signal=AbortSignal.any([controller.signal,deadline,...(settings.notionSignal?[settings.notionSignal]:[])]);
  const pages=new Map<string,any>();
  await Promise.all(ANFETA_BASES.map(async([name,defaultId])=>{
   const id=String(name==='Revisiones'?(process.env.NOTION_CALENDAR_DATA_SOURCE_ID||settings.notionDataSourceId||defaultId):defaultId).trim();const validId=/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(id);let cursor:string|undefined;const seen=new Set<string>();let batches=0;
@@ -31,7 +31,7 @@ export async function queryAnfetaIndex(settings:CalendarSettings,since?:string){
    if(++batches>1000)throw new Error('Demasiadas páginas; no se publicó un índice incompleto.');
    if(data.has_more&&(!data.next_cursor||seen.has(data.next_cursor)))throw new Error('Paginación incompleta');
    cursor=data.has_more?data.next_cursor:undefined;if(cursor)seen.add(cursor);
-  }while(cursor);}catch(error){controller.abort();const cause=deadline.aborted?'La sincronización superó 90 segundos; la copia anterior se conserva.':error instanceof Error?error.message:'No se pudo consultar';throw new Error(name+' (data source '+(validId?id:'ID inválido')+'): '+cause);}
+  }while(cursor);}catch(error){controller.abort();const cause=deadline.aborted?'La sincronización superó 140 segundos; la copia anterior se conserva.':error instanceof Error?error.message:'No se pudo consultar';throw new Error(name+' (data source '+(validId?id:'ID inválido')+'): '+cause);}
  }));
  const list=[...pages.values()];(list as any).isComplete=true;return list;
 }

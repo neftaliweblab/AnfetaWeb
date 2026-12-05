@@ -44,6 +44,17 @@ export function retainSearchResults(previous:any[],data:any){
    if(!keep(item))continue;
    out.set(key(item),latest(item));
   }
+  const snapshotAsOf=Date.parse(data.syncMeta?.dataAsOf||'');
+  if(Number.isFinite(snapshotAsOf)){
+   for(const [k,old] of prior){
+    if(out.has(k)||!keep(old))continue;
+    const isNotion=old.source==='Notion'||/^[a-f0-9]{32}$/.test(pageIdentity(old));
+    const oldModified=Date.parse(old.serverModified||'');
+    if(isNotion&&Number.isFinite(oldModified)&&oldModified>snapshotAsOf+60000){
+     out.set(k,old);
+    }
+   }
+  }
   return [...out.values()];
  }
  const merged=new Map(previous.map(item=>[key(item),item]));

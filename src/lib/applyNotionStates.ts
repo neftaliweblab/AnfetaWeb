@@ -17,7 +17,18 @@ export function applyNotionStates<T extends Record<string,any>>(rows:T[],states:
   const incomingTitle=state.name===undefined?row.title:(row.isReviewMirror?'[COPIA REVISIÓN] '+state.name:state.name);
   const incomingStatus=state.updateStatus===undefined?row.status:state.updateStatus;
   const resolvedPerson=row.isReviewMirror?undefined:(state.assignedPerson!==undefined||effectiveFlow?fixedReviewColumnPerson(state.assignedPerson??row.person,incomingStatus||'',incomingTitle||'',effectiveFlow,false):undefined);
-  const values:Record<string,unknown>=calendar?{title:state.name===undefined?undefined:row.isReviewMirror?'[COPIA REVISIÓN] '+state.name:state.name,person:resolvedPerson,status:state.updateStatus,start:state.scheduledDate,end:state.scheduledEnd,ftfVerified:state.ftfVerified,ftfAvailable:state.ftfAvailable,reviewFlow:flow,serverModified:state.serverModified}:{name:state.name,assignedPerson:state.assignedPerson,updateStatus:state.updateStatus,statusLabel:state.updateStatus,status:state.updateStatus,serverModified:state.serverModified,modifiedLocalDate:state.serverModified?String(state.serverModified).slice(0,10):undefined,scheduledDate:state.scheduledDate,scheduledEnd:state.scheduledEnd,ftfVerified:state.ftfVerified,ftfAvailable:state.ftfAvailable};
+  const searchBaseMatch=!calendar&&typeof row.name==='string'?row.name.match(/^\[[^\]]+\]\s*/):null;
+  const searchIncomingName=!calendar&&typeof state.name==='string'&&state.name.trim()
+   ?(searchBaseMatch&&!/^\[[^\]]+\]\s*/.test(state.name.trim())?searchBaseMatch[0]+state.name.trim():state.name.trim())
+   :undefined;
+  const searchStatus=typeof state.updateStatus==='string'&&state.updateStatus.trim()?state.updateStatus:undefined;
+  const searchScheduledDate=typeof state.scheduledDate==='string'&&state.scheduledDate.trim()?state.scheduledDate:undefined;
+  const searchScheduledEnd=typeof state.scheduledEnd==='string'&&state.scheduledEnd.trim()?state.scheduledEnd:undefined;
+  const searchPerson=typeof state.assignedPerson==='string'&&state.assignedPerson.trim()?state.assignedPerson:undefined;
+  const values:Record<string,unknown>=calendar?{title:state.name===undefined?undefined:row.isReviewMirror?'[COPIA REVISIÓN] '+state.name:state.name,person:resolvedPerson,status:state.updateStatus,start:state.scheduledDate,end:state.scheduledEnd,ftfVerified:state.ftfVerified,ftfAvailable:state.ftfAvailable,reviewFlow:flow,serverModified:state.serverModified}:{name:searchIncomingName,assignedPerson:searchPerson,updateStatus:searchStatus,statusLabel:searchStatus,status:searchStatus,serverModified:state.serverModified,modifiedLocalDate:state.serverModified?String(state.serverModified).slice(0,10):undefined,scheduledDate:searchScheduledDate,scheduledEnd:searchScheduledEnd,ftfVerified:state.ftfVerified,ftfAvailable:state.ftfAvailable};
+  if(!calendar&&searchIncomingName&&searchIncomingName!==row.name){
+   values.searchText=[row.contentSnippet,row.description,searchIncomingName,searchPerson??row.assignedPerson,row.domainChip,state.aiContent??row.aiContent].filter(Boolean).join(' ');
+  }
   if (typeof state.aiContent === 'string') Object.assign(values, replaceNotionContentProperty(row, state.aiContent));
   // Sparse events must never erase fields omitted by the publisher.
   const update=Object.fromEntries(Object.entries(values).filter(([,value])=>value!==undefined));

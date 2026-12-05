@@ -1226,21 +1226,34 @@ async function GETLive(req: NextRequest, previous?:any, bootstrap=false, verifie
       }
       const items: any[] = previous?.items ? previous.items.map((row: any) => ({ ...row })) : baseRows.map(normalizeSearchRow);
 
-      // Paridad ANFETA: el caché de calendario se refresca con más frecuencia que
-      // index_cache.json. Si una página fue renombrada en Notion (ej. "Pre proyecto"
-      // -> "PreProyecto", o se le agregó "jjohn"), el índice queda desfasado y la
-      // actividad marcada como "hoy" no aparece al buscarla. Enlazamos por PageId.
-      const calData = calendarSnapshot();
+      // Solo mezclar caché de calendario en disco (notion_calendar_cache_v13.json)
+      // en modo local sin Supabase ni índice previo. En producción con Supabase,
+      // ese archivo estático contenía ~887 páginas históricas ya borradas en Notion
+      // que reaparecían en sincronizaciones incrementales y desaparecían en fullSync,
+      // además de sobrescribir títulos/estados actuales con datos viejos.
+      const allowDiskCalendarFallback = !supabaseConfigured() && !previous?.items && !token;
       const latestByPage = new Map<string, { raw: any; date: string }>();
-      for (const d of Object.keys(calData).sort()) {
-        const acts = calData[d];
-        if (!Array.isArray(acts)) continue;
-        for (const a of acts) {
-          if (a?.IsReviewMirror || a?.isReviewMirror) continue;
-          const rawId = String(a?.PageId || a?.pageId || "").replace(/^review-mirror-/, "");
-          const pid = cleanPageId(rawId);
-          if (!pid) continue;
-          latestByPage.set(pid, { raw: a, date: d });
+      if (allowDiskCalendarFallback) {
+        const calData = calendarSnapshot();
+        for (const d of Object.keys(calData).sort()) {
+          const acts = calData[d];
+          if (!Array.isArray(acts)) continue;
+          for (const a of acts) {
+            if (a?.IsReviewMirror || a?.isReviewMirror) continue;
+            const rawId = String(a?.PageId || a?.pageId || "").replace(/^review-mirror-/, "");
+            const pid = cleanPageId(rawId);
+            if (!pid) continue;
+            latestByPage.set(pid, { raw: a, date: d });
+          }
+        }
+      } else {
+        // En modo vivo/Supabase, solo superponer cambios recientes en memoria de esta instancia
+        for (const [pid, act] of calendarMemoryUpdates) {
+          if (!act || act?.IsReviewMirror || act?.isReviewMirror) continue;
+          const cleanId = cleanPageId(String(act.pageId || act.PageId || pid));
+          if (!cleanId) continue;
+          const dateStr = String(act.start || act.Start || "").slice(0, 10);
+          latestByPage.set(cleanId, { raw: act, date: dateStr });
         }
       }
 
@@ -1271,10 +1284,13 @@ async function GETLive(req: NextRequest, previous?:any, bootstrap=false, verifie
           row.searchText = [row.contentSnippet, row.description, row.name, live.title, live.person, live.domain, live.aiContent].filter(Boolean).join(" ");
         }
 
-        // 2. Prioridad 2: Actualizaciones del calendario local si no vino en vivo
+        // 2. Prioridad 2: Actualizaciones recientes del calendario en memoria (nunca más viejas que la fila actual)
         const cal = latestByPage.get(pid);
-        if (cal && !live) {
-          const calTitle: string = cal.raw.Title || "";
+        const calModMs = Date.parse(String(cal?.raw?.serverModified || cal?.raw?.ServerModified || ""));
+        const rowModMs = Date.parse(String(row.serverModified || ""));
+        const calIsFreshEnough = !Number.isFinite(rowModMs) || (Number.isFinite(calModMs) && calModMs >= rowModMs);
+        if (cal && !live && (allowDiskCalendarFallback || calIsFreshEnough)) {
+          const calTitle: string = cal.raw.Title || cal.raw.title || "";
           if (calTitle) {
             const baseMatch = row.name.match(/^\[[^\]]+\]\s*/);
             const indexTitle = row.name.replace(/^\[[^\]]+\]\s*/, "").trim();
@@ -1283,20 +1299,25 @@ async function GETLive(req: NextRequest, previous?:any, bootstrap=false, verifie
               row.name = `${baseMatch ? baseMatch[0] : ""}${calTitle.trim()}`;
             }
           }
-          if (cal.raw.Start) {
-            row.scheduledDate = cal.raw.Start + (cal.raw.End ? ' - ' + cal.raw.End : '');
-            row.serverModified = cal.raw.Start;
-            row.modifiedLocalDate = cal.date;
+          const calStart = cal.raw.Start || cal.raw.start;
+          const calEnd = cal.raw.End || cal.raw.end;
+          if (calStart) {
+            row.scheduledDate = calStart + (calEnd ? ' - ' + calEnd : '');
+            if (Number.isFinite(calModMs)) row.serverModified = new Date(calModMs).toISOString();
+            row.modifiedLocalDate = cal.date || String(calStart).slice(0, 10);
           }
-          if (cal.raw.Status) {
-            row.updateStatus = cal.raw.Status;
-            row.projectUpdateStatus = cal.raw.Status;
+          const calStatus = cal.raw.Status || cal.raw.status;
+          if (calStatus) {
+            row.updateStatus = calStatus;
+            row.projectUpdateStatus = calStatus;
           }
-          if (cal.raw.Person) {
-            row.assignedPerson = cal.raw.Person;
+          const calPerson = cal.raw.Person || cal.raw.person;
+          if (calPerson) {
+            row.assignedPerson = calPerson;
           }
-          if (cal.raw.Domain || cal.raw.ParsedDomain) {
-            row.domainChip = normalizeFtfDomain(row.name || cal.raw.Title || '', cal.raw.Domain || cal.raw.ParsedDomain);
+          const calDomain = cal.raw.Domain || cal.raw.ParsedDomain || cal.raw.domain;
+          if (calDomain) {
+            row.domainChip = normalizeFtfDomain(row.name || calTitle || '', calDomain);
           }
           if (cal.raw.aiContent || cal.raw['busqueda palabras por contenido pagina IA']) {
             const calAi = cal.raw.aiContent || cal.raw['busqueda palabras por contenido pagina IA'];
@@ -1305,7 +1326,8 @@ async function GETLive(req: NextRequest, previous?:any, bootstrap=false, verifie
             row.pageContent = [row.pageContent, calAi].filter(Boolean).join(" ");
             if (!row.contentSnippet) row.contentSnippet = calAi.slice(0, 300);
           }
-          if (!row.externalUrl && cal.raw.PageUrl) row.externalUrl = cal.raw.PageUrl;
+          const calUrl = cal.raw.PageUrl || cal.raw.pageUrl;
+          if (!row.externalUrl && calUrl) row.externalUrl = calUrl;
         }
       }
 
