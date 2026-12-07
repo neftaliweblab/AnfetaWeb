@@ -92,7 +92,7 @@ function itemTitleAndSearchText(item: any): string {
     .join(' ');
 }
 
-/** Matches Notion view/dashboard pages (`vvist`, `vvsz`, `ttabl`, `VSzU`) and configured views. */
+/** Matches Notion view/dashboard pages (`vsz` en cualquier parte del título, `vvist`, `ttabl`) and configured views. */
 export function isNotionViewItem(item: any): boolean {
   if (!item) return false;
   const pageId = normalizedItemPageId(item);
@@ -100,8 +100,8 @@ export function isNotionViewItem(item: any): boolean {
 
   const text = itemTitleAndSearchText(item).toLowerCase();
   return (
-    /\b(?:vvist|vvszvszu|vvsz|vszu|ttabl?)\b/i.test(text) ||
-    /\bvsz\s*u\b/i.test(text)
+    text.includes('vsz') ||
+    /\b(?:vvist|ttabl?)\b/i.test(text)
   );
 }
 

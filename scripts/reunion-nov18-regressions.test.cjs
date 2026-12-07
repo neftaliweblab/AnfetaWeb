@@ -500,6 +500,16 @@ test('13) Códigos con año completo de 4 dígitos (11NOV.E.f27.2026) y finanzas
   assert.equal(isCobroItem({ name: fullYearTitle, source: 'Notion', sourceName: 'Cobrar y pagar' }), false);
   assert.equal(isCobroItem({ name: shortYearIngreso, source: 'Notion', sourceName: 'Cobrar y pagar' }), true);
   assert.equal(isPagoItem({ name: shortYearIngreso, source: 'Notion', sourceName: 'Cobrar y pagar' }), false);
+
+  // Filtro Vistas detecta "vsz" en cualquier parte del título (ej. VsZProyectos)
+  const { isNotionViewItem } = require(root + '/src/lib/notionViewsCatalog.ts');
+  assert.equal(
+    isNotionViewItem({
+      name: 'prtuzR | 💻 PPROY MMANG | 🌐 0.weblab.mx | 📅 11NOV.f01.00 Proyectos mensuales noviembre SEO y Ads | 🛠️ PPROY-MMENS-SSEO-AADS | 👥 jjo00 jjo VsZProyectos pproy',
+    }),
+    true
+  );
+  assert.equal(isNotionViewItem({ name: 'prtuzR | 💻 AAPLI | Tarea normal sin vista' }), false);
   const tableSrc = fs.readFileSync(path.join(root, 'src/components/ResultsViewHost/ResultsVirtualTable.tsx'), 'utf8');
   assert.match(tableSrc, /FinanceFlowBadge/);
   assert.match(tableSrc, /toggleGroupCollapsed/);

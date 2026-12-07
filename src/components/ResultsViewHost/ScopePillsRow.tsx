@@ -2,8 +2,7 @@
 
 import {createPortal} from "react-dom";
 import React, { useState, useRef, useEffect } from "react";
-import { Star, Globe, Folder, FileText, Database, Search, Layers, ChevronDown, LayoutGrid } from "lucide-react";
-import { FinanceFlowBadge } from "../FinanceFlowBadge";
+import { Star, Globe, Folder, FileText, Database, Search, Layers, ChevronDown, LayoutGrid, Plus, X } from "lucide-react";
 import type { FinanceFlow } from "@/lib/visualTitleParser";
 
 interface ScopePillsRowProps {
@@ -105,9 +104,19 @@ export function ScopePillsRow({
         ? "bg-[#0B2A3C] border-[#38BDF8] text-[#E0F2FE] font-semibold shadow-[0_0_10px_rgba(56,189,248,0.4)] ring-1 ring-cyan-400/40"
         : "bg-[#0C1B2B] border-cyan-800/60 text-cyan-100 hover:border-cyan-400 hover:bg-[#11263C] hover:text-white";
     } else if (item.category === "filter") {
-      baseClass = isSelected
-        ? "bg-[#D97706] border-amber-300 text-white font-bold shadow-[0_0_8px_rgba(217,119,6,0.5)]"
-        : "bg-[#1C160B] border-amber-800/60 text-amber-100 hover:border-amber-400 hover:bg-[#281F0E] hover:text-white";
+      if (item.financeFlow === "egreso") {
+        baseClass = isSelected
+          ? "bg-rose-600 border-rose-300 text-white font-bold shadow-[0_0_8px_rgba(225,29,72,0.5)]"
+          : "bg-[#220E14] border-rose-500/60 text-rose-100 hover:border-rose-400 hover:bg-[#31131B] hover:text-white";
+      } else if (item.financeFlow === "ingreso") {
+        baseClass = isSelected
+          ? "bg-emerald-600 border-emerald-300 text-white font-bold shadow-[0_0_8px_rgba(16,185,129,0.5)]"
+          : "bg-[#0B2019] border-emerald-500/60 text-emerald-100 hover:border-emerald-400 hover:bg-[#102E24] hover:text-white";
+      } else {
+        baseClass = isSelected
+          ? "bg-[#D97706] border-amber-300 text-white font-bold shadow-[0_0_8px_rgba(217,119,6,0.5)]"
+          : "bg-[#1C160B] border-amber-800/60 text-amber-100 hover:border-amber-400 hover:bg-[#281F0E] hover:text-white";
+      }
     } else {
       baseClass = isSelected
         ? "bg-[#0C4A6E] border-[#38BDF8] text-[#38BDF8] font-bold shadow-[0_0_6px_rgba(56,189,248,0.25)]"
@@ -129,8 +138,18 @@ export function ScopePillsRow({
         className={`flex items-center rounded border transition-all shrink-0 cursor-pointer ${baseClass}`}
         title={isDominant && dominantScope ? `${item.tooltip} · Mayoría de resultados actuales (${dominantScope.count} · ${dominantScope.share}%)` : item.tooltip}
       >
-        {item.financeFlow ? (
-          <FinanceFlowBadge flow={item.financeFlow} scale={scale} variant="pill" />
+        {item.financeFlow === "egreso" ? (
+          <X
+            style={{ width: `${Math.round(12 * scale)}px`, height: `${Math.round(12 * scale)}px` }}
+            strokeWidth={3}
+            className={`shrink-0 ${isSelected ? "text-white" : "text-rose-400"}`}
+          />
+        ) : item.financeFlow === "ingreso" ? (
+          <Plus
+            style={{ width: `${Math.round(12 * scale)}px`, height: `${Math.round(12 * scale)}px` }}
+            strokeWidth={3}
+            className={`shrink-0 ${isSelected ? "text-white" : "text-emerald-400"}`}
+          />
         ) : Icon ? (
           <Icon
             style={{ width: `${Math.round(12 * scale)}px`, height: `${Math.round(12 * scale)}px` }}
@@ -164,6 +183,10 @@ export function ScopePillsRow({
                 ? "bg-white/25 text-white border border-white/40"
                 : item.category === "database"
                 ? "bg-cyan-950 text-cyan-300 border border-cyan-500/50"
+                : item.financeFlow === "egreso"
+                ? "bg-rose-950 text-rose-300 border border-rose-500/50"
+                : item.financeFlow === "ingreso"
+                ? "bg-emerald-950 text-emerald-300 border border-emerald-500/50"
                 : "bg-amber-950 text-amber-300 border border-amber-500/50"
             }`}
           >

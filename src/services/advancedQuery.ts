@@ -868,6 +868,7 @@ function checkSingleToken(
         cleanSp === "vista" ||
         cleanSp === "vistas" ||
         cleanSp === "vvist" ||
+        cleanSp === "vsz" ||
         cleanSp === "vvsz" ||
         cleanSp === "vvszvszu" ||
         cleanSp === "ttabl"
