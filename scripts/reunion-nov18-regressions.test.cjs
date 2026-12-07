@@ -486,6 +486,8 @@ test('13) Códigos con año completo de 4 dígitos (11NOV.E.f27.2026) y finanzas
   assert.match(financeBadgeSrc, /text-emerald-400/);
   const tableSrc = fs.readFileSync(path.join(root, 'src/components/ResultsViewHost/ResultsVirtualTable.tsx'), 'utf8');
   assert.match(tableSrc, /FinanceFlowBadge/);
+  assert.match(tableSrc, /toggleGroupCollapsed/);
+  assert.match(tableSrc, /Ocultar grupos/);
 
   // Ruta visible de "Cobrar y pagar" (base 2eeabd7d-91b7-81a5-a2ee-c9a20d3d656a) se muestra como BDzU
   const { formatNotionSourceDisplayName, NOTION_BASE_DATABASE_IDS } = require(root + '/src/lib/notionBaseCatalog.ts');

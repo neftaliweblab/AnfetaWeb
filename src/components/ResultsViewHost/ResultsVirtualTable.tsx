@@ -245,6 +245,7 @@ function ResultsVirtualTableComponent({
   const [zoomBadge, setZoomBadge] = useState<string | null>(null);
   const zoomBadgeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const [expandedRowIds, setExpandedRowIds] = useState<Set<string>>(() => new Set());
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const visibleExpandedCount=items.filter(item=>expandedRowIds.has(item.id)).length;
   const allVisibleExpanded=items.length>0&&visibleExpandedCount===items.length;
   const toggleRowExpanded = (id: string) => {
@@ -255,6 +256,17 @@ function ResultsVirtualTableComponent({
       return next;
     });
   };
+  const toggleGroupCollapsed = (groupKey: string) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupKey)) next.delete(groupKey);
+      else next.add(groupKey);
+      return next;
+    });
+  };
+  useEffect(() => {
+    setCollapsedGroups(new Set());
+  }, [groupBy]);
 
   useEffect(() => {
     viewZoomRef.current = viewZoom;
@@ -1581,9 +1593,35 @@ function ResultsVirtualTableComponent({
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-[#121822] border-b border-[#1E2836] text-[10.5px]">
         {headerActions}
         <span className="text-[#64748B] font-mono truncate">
-          Ruta / Base: {items[0]?.sourceName || "Sin resultados"}
+          Ruta / Base: {formatNotionSourceDisplayName(items[0]?.sourceName) || "Sin resultados"}
         </span>
         <div className="flex items-center gap-2">
+          {groupedItems && groupedItems.length > 0 && (() => {
+            const visibleCollapsedGroupsCount = groupedItems.filter((g) => collapsedGroups.has(g.key)).length;
+            const allGroupsCollapsed = visibleCollapsedGroupsCount === groupedItems.length;
+            return (
+              <>
+                <button
+                  type="button"
+                  disabled={allGroupsCollapsed}
+                  onClick={() => setCollapsedGroups(new Set(groupedItems.map((g) => g.key)))}
+                  className="rounded border border-[#3A779B]/70 bg-[#162636]/80 hover:bg-[#1E344A] px-2 py-1 text-[10px] text-[#7DD3FC] disabled:opacity-40 cursor-pointer transition-colors"
+                  title="Ocultar las páginas dentro de cada grupo/dominio para ver solo los encabezados"
+                >
+                  Ocultar grupos
+                </button>
+                <button
+                  type="button"
+                  disabled={!visibleCollapsedGroupsCount}
+                  onClick={() => setCollapsedGroups(new Set())}
+                  className="rounded border border-slate-700 hover:border-[#38BDF8]/60 px-2 py-1 text-[10px] text-slate-300 disabled:opacity-40 cursor-pointer transition-colors"
+                  title="Mostrar todas las páginas de todos los grupos/dominios"
+                >
+                  Mostrar grupos
+                </button>
+              </>
+            );
+          })()}
           <button type="button" disabled={!items.length||allVisibleExpanded} onClick={()=>setExpandedRowIds(new Set(items.map(item=>item.id)))} className="rounded border border-cyan-800 px-2 py-1 text-[10px] text-cyan-300 disabled:opacity-40" title="Desplegar las actividades de esta página; el contenido carga al acercarse">Desplegar todas</button>
           <button type="button" disabled={!visibleExpandedCount} onClick={()=>setExpandedRowIds(new Set())} className="rounded border border-slate-700 px-2 py-1 text-[10px] text-slate-300 disabled:opacity-40">Contraer todas</button>
           <span className="text-[10px] text-slate-400" aria-live="polite">{visibleExpandedCount}/{items.length} abiertas</span>
@@ -1889,41 +1927,74 @@ function ResultsVirtualTableComponent({
       {viewZoom === "list" ? (
         <div ref={listScrollRef} onScroll={checkMoreBelow} className="flex-1 overflow-y-auto divide-y divide-[#17212F] scrollbar-thin">
           {groupedItems ? (
-            groupedItems.map((group) => (
-              <div key={group.key} className="mb-1">
-                <div
-                  style={{
-                    minHeight: `${Math.round(26 * scale)}px`,
-                    marginTop: `${Math.round(6 * scale)}px`,
-                    marginBottom: `${Math.round(2 * scale)}px`,
-                  }}
-                  className="flex items-center bg-[#162636]/90 border-y border-[#3A779B]/40 select-none sticky top-0 z-10 backdrop-blur-sm"
-                >
-                  <div
-                    style={{ width: `${Math.round(4 * scale)}px` }}
-                    className="self-stretch bg-[#28B8F5] shrink-0"
-                  />
-                  <div
+            groupedItems.map((group) => {
+              const isGroupCollapsed = collapsedGroups.has(group.key);
+              return (
+                <div key={group.key} className="mb-1">
+                  <button
+                    type="button"
+                    aria-expanded={!isGroupCollapsed}
+                    onClick={() => toggleGroupCollapsed(group.key)}
                     style={{
-                      fontSize: `${(12.5 * scale).toFixed(1)}px`,
-                      padding: `${Math.round(3 * scale)}px ${Math.round(10 * scale)}px`,
+                      minHeight: `${Math.round(26 * scale)}px`,
+                      marginTop: `${Math.round(6 * scale)}px`,
+                      marginBottom: `${Math.round(2 * scale)}px`,
                     }}
-                    className="font-semibold text-[#E5F1FA] flex items-center justify-between w-full"
+                    className="w-full text-left flex items-center bg-[#162636]/90 hover:bg-[#1C3247]/95 border-y border-[#3A779B]/40 hover:border-[#38BDF8]/60 select-none sticky top-0 z-10 backdrop-blur-sm cursor-pointer transition-colors"
+                    title={isGroupCollapsed ? `Mostrar ${group.items.length} página(s) de ${group.key}` : `Ocultar ${group.items.length} página(s) de ${group.key}`}
                   >
-                    <span>{group.key}</span>
-                    <span
-                      style={{ fontSize: `${(9.5 * scale).toFixed(1)}px` }}
-                      className="text-[#38BDF8] font-mono font-normal"
+                    <div
+                      style={{ width: `${Math.round(4 * scale)}px` }}
+                      className={`self-stretch shrink-0 transition-colors ${isGroupCollapsed ? "bg-[#38BDF8]/50" : "bg-[#28B8F5]"}`}
+                    />
+                    <div
+                      style={{
+                        fontSize: `${(12.5 * scale).toFixed(1)}px`,
+                        padding: `${Math.round(3 * scale)}px ${Math.round(10 * scale)}px`,
+                      }}
+                      className="font-semibold text-[#E5F1FA] flex items-center justify-between w-full gap-2"
                     >
-                      {group.items.length} página{group.items.length > 1 ? "s" : ""}
-                    </span>
-                  </div>
+                      <span className="flex items-center gap-2 min-w-0 truncate">
+                        <span
+                          style={{
+                            width: `${Math.max(18, Math.round(18 * scale))}px`,
+                            height: `${Math.max(18, Math.round(18 * scale))}px`,
+                          }}
+                          className={`shrink-0 inline-flex items-center justify-center rounded border transition-colors ${
+                            isGroupCollapsed
+                              ? "bg-[#0F1B28] border-[#38BDF8]/40 text-[#7DD3FC]"
+                              : "bg-[#0C4A6E]/50 border-[#38BDF8]/70 text-[#38BDF8]"
+                          }`}
+                        >
+                          {isGroupCollapsed ? (
+                            <ChevronRight style={{ width: `${Math.max(12, Math.round(12 * scale))}px`, height: `${Math.max(12, Math.round(12 * scale))}px` }} />
+                          ) : (
+                            <ChevronDown style={{ width: `${Math.max(12, Math.round(12 * scale))}px`, height: `${Math.max(12, Math.round(12 * scale))}px` }} />
+                          )}
+                        </span>
+                        <span className="truncate">{group.key}</span>
+                      </span>
+                      <span
+                        style={{ fontSize: `${(9.5 * scale).toFixed(1)}px` }}
+                        className="shrink-0 text-[#38BDF8] font-mono font-normal flex items-center gap-1.5"
+                      >
+                        {isGroupCollapsed && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#0F1B28] border border-[#3A779B]/50 text-[#94A3B8]">
+                            oculta{group.items.length > 1 ? "s" : ""}
+                          </span>
+                        )}
+                        <span>{group.items.length} página{group.items.length > 1 ? "s" : ""}</span>
+                      </span>
+                    </div>
+                  </button>
+                  {!isGroupCollapsed && (
+                    <div className="divide-y divide-[#17212F]">
+                      {group.items.map(renderRow)}
+                    </div>
+                  )}
                 </div>
-                <div className="divide-y divide-[#17212F]">
-                  {group.items.map(renderRow)}
-                </div>
-              </div>
-            ))
+              );
+            })
           ) : partitionedItems.secondary.length > 0 ? (
             <>
               {partitionedItems.exact.map(renderRow)}
@@ -1996,21 +2067,42 @@ function ResultsVirtualTableComponent({
           }`}
         >
           {groupedItems ? (
-            groupedItems.map((group) => (
-              <React.Fragment key={group.key}>
-                <div
-                  style={{
-                    minHeight: `${Math.round(28 * scale)}px`,
-                    fontSize: `${(12.5 * scale).toFixed(1)}px`,
-                  }}
-                  className="col-span-full flex items-center bg-[#162636]/90 border border-[#3A779B]/40 rounded px-3 py-1 font-semibold text-[#E5F1FA] justify-between"
-                >
-                  <span>{group.key}</span>
-                  <span className="text-[#38BDF8] font-mono text-xs">{group.items.length} páginas</span>
-                </div>
-                {group.items.map(renderCard)}
-              </React.Fragment>
-            ))
+            groupedItems.map((group) => {
+              const isGroupCollapsed = collapsedGroups.has(group.key);
+              return (
+                <React.Fragment key={group.key}>
+                  <button
+                    type="button"
+                    aria-expanded={!isGroupCollapsed}
+                    onClick={() => toggleGroupCollapsed(group.key)}
+                    style={{
+                      minHeight: `${Math.round(28 * scale)}px`,
+                      fontSize: `${(12.5 * scale).toFixed(1)}px`,
+                    }}
+                    className="col-span-full w-full text-left flex items-center bg-[#162636]/90 hover:bg-[#1C3247]/95 border border-[#3A779B]/40 hover:border-[#38BDF8]/60 rounded px-3 py-1 font-semibold text-[#E5F1FA] justify-between cursor-pointer transition-colors"
+                    title={isGroupCollapsed ? `Mostrar ${group.items.length} página(s) de ${group.key}` : `Ocultar ${group.items.length} página(s) de ${group.key}`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0 truncate">
+                      {isGroupCollapsed ? (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0 text-[#7DD3FC]" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0 text-[#38BDF8]" />
+                      )}
+                      <span className="truncate">{group.key}</span>
+                    </span>
+                    <span className="shrink-0 text-[#38BDF8] font-mono text-xs flex items-center gap-1.5">
+                      {isGroupCollapsed && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#0F1B28] border border-[#3A779B]/50 text-[#94A3B8] text-[10px]">
+                          oculta{group.items.length > 1 ? "s" : ""}
+                        </span>
+                      )}
+                      <span>{group.items.length} página{group.items.length > 1 ? "s" : ""}</span>
+                    </span>
+                  </button>
+                  {!isGroupCollapsed && group.items.map(renderCard)}
+                </React.Fragment>
+              );
+            })
           ) : partitionedItems.secondary.length > 0 ? (
             <>
               {partitionedItems.exact.map(renderCard)}
