@@ -357,6 +357,10 @@ export async function processNotionWebhook(
 
   for (const ev of rawEvents) {
     if (!ev) continue;
+    // Ignorar eventos de comentarios de Notion para no consultar /v1/pages/<commentId> como 404
+    if (typeof ev.type === 'string' && ev.type.startsWith('comment.')) {
+      continue;
+    }
     const rawId = ev.entity?.id || ev.id || ev.data?.id;
     const cleanId = cleanPageId(rawId);
     if (!cleanId || !/^[a-f0-9]{32}$/.test(cleanId)) continue;

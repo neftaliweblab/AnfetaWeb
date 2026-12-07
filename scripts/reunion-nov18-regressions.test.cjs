@@ -587,3 +587,46 @@ test('14) Predictivo resalta en primer lugar la base/ubicación donde vive la ma
   assert.equal(cfg.activeCriteria.length, 1);
   assert.equal(cfg.activeCriteria[0].type, 'database');
 });
+
+test('15) Debates de Notion: firmas de autor, extracción de @menciones (@iisai@pprin.com, @Oscar, @todos) y agrupación de hilos', () => {
+  const {
+    extractDebateMentions,
+    parseSignedDebateBody,
+    formatSignedDebateBody,
+    groupDebateThreads,
+  } = require(root + '/src/services/notionComments.ts');
+
+  const sample = 'Revisar con John que todos los titulos esten correctos @iisai@pprin.com @Oscar @jjohn';
+  const mentions = extractDebateMentions(sample);
+  assert.deepEqual(mentions.sort(), ['Isaias', 'John', 'Oscar']);
+
+  const allMentions = extractDebateMentions('Aviso general @todos revisar hoy');
+  assert.ok(allMentions.includes('Neftali'));
+  assert.ok(allMentions.includes('Oscar'));
+  assert.ok(allMentions.includes('John'));
+
+  const signed = formatSignedDebateBody('Neftali', 'Ya quedó revisado @Isaias');
+  assert.equal(signed, '[Neftali] Ya quedó revisado @Isaias');
+  // Idempotente si ya trae firma
+  assert.equal(formatSignedDebateBody('Neftali', signed), signed);
+
+  const parsedSigned = parseSignedDebateBody(signed);
+  assert.equal(parsedSigned.author, 'Neftali');
+  assert.equal(parsedSigned.authorIsAnfeta, true);
+  assert.equal(parsedSigned.text, 'Ya quedó revisado @Isaias');
+
+  const parsedRaw = parseSignedDebateBody('Comentario directo desde Notion @iisai@pprin.com');
+  assert.equal(parsedRaw.author, 'ANFETA');
+  assert.equal(parsedRaw.authorIsAnfeta, false);
+
+  const threads = groupDebateThreads([
+    { id: 'c2', discussionId: 'd1', pageId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', author: 'Isaias', authorIsAnfeta: true, mentions: ['John'], text: 'Listo @John', rawText: '[Isaias] Listo @John', createdTime: '2026-12-07T21:40:00.000Z' },
+    { id: 'c1', discussionId: 'd1', pageId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', author: 'ANFETA', authorIsAnfeta: false, mentions: ['Isaias'], text: 'Revisar @iisai@pprin.com', rawText: 'Revisar @iisai@pprin.com', createdTime: '2026-12-07T21:34:00.000Z' },
+    { id: 'c3', discussionId: 'd2', pageId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', author: 'John', authorIsAnfeta: true, mentions: ['Neftali'], text: 'Nuevo hilo @Neftali', rawText: '[John] Nuevo hilo @Neftali', createdTime: '2026-12-07T21:45:00.000Z' },
+  ]);
+  assert.equal(threads.length, 2);
+  assert.equal(threads[0].discussionId, 'd2');
+  assert.equal(threads[1].discussionId, 'd1');
+  assert.equal(threads[1].comments[0].id, 'c1');
+  assert.equal(threads[1].comments[1].id, 'c2');
+});

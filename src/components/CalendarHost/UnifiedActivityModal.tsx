@@ -41,6 +41,7 @@ import { normalizePerson } from "@/services/identityNormalizer";
 import { QuickAssigneeSelect } from "./QuickAssigneeSelect";
 import { ActivityQuickEntry } from "./ActivityQuickEntry";
 import { ActivityWhatsappGroups } from "../ActivityWhatsappGroups";
+import { NotionDebatesPanel } from "../NotionDebatesPanel";
 import { WhatsAppIcon } from "@/components/WhatsappDirectoryModal/WhatsAppIcon";
 import { useWhatsappDirectory } from "@/hooks/useWhatsappDirectory";
 import { requestActivityRecording, recordingTarget } from "@/lib/activityRecording";
@@ -1263,6 +1264,19 @@ export function UnifiedActivityModal({
 
           {/* ================= GRUPOS DE WHATSAPP (DETECCIÓN AUTOMÁTICA) ================= */}
           <ActivityWhatsappGroups title={rawTitle} currentUser={currentUser} />
+
+          {/* ================= DEBATES DE NOTION (COMENTARIOS INTERNOS + @MENCIONES) ================= */}
+          {activity.pageId && (
+            <NotionDebatesPanel
+              pageId={activity.pageId}
+              pageTitle={rawTitle}
+              pageUrl={activity.pageUrl}
+              currentUser={currentUser}
+              compact={true}
+              defaultOpen={true}
+              maxHeightClass="max-h-[220px]"
+            />
+          )}
 
           {/* ================= REVIEW FLOW CONTROLS ================= */}
           <ReturnedObservations activity={activity} />

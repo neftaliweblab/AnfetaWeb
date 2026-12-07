@@ -15,6 +15,7 @@ import {matchesFlexibleOrQuotedQuery, type SearchMatchOptions} from '@/services/
 import {WorkflowStageBadge} from '../WorkflowStageBadge';
 import {OrderCodeBadge} from '../OrderCodeBadge';
 import {FinanceFlowBadge} from '../FinanceFlowBadge';
+import {NotionDebatesPanel} from '../NotionDebatesPanel';
 import {formatNotionSourceDisplayName, formatNotionDisplayPathText} from '@/lib/notionBaseCatalog';
 import {workflowState} from '@/services/activityWorkflow';
 import {detectActivityConflict} from '@/services/activityConflict';
@@ -1156,6 +1157,16 @@ function ResultsVirtualTableComponent({
         >
           <div className="w-full max-w-5xl mx-auto space-y-2">
             <ActivityWhatsappGroups title={item.name || ""} currentUser={currentUser} />
+            {(item.source === "Notion" || item.sourceName === "Notion" || /^[a-f0-9-]{32,36}$/i.test(String(item.externalId || item.id || ""))) && (
+              <NotionDebatesPanel
+                pageId={String(item.externalId || item.id || "")}
+                pageTitle={formatNotionDisplayPathText(parsed.rawTitle || item.name || "")}
+                pageUrl={item.externalUrl || item.url || undefined}
+                currentUser={currentUser}
+                compact={true}
+                defaultOpen={true}
+              />
+            )}
             <VisibleActivityDetails><ActivityContentPanel
               activity={activity}
               currentUser={currentUser}
@@ -1587,6 +1598,16 @@ function ResultsVirtualTableComponent({
             onDoubleClick={(e) => e.stopPropagation()}
           >
             <ActivityWhatsappGroups title={item.name || ""} currentUser={currentUser} />
+            {(item.source === "Notion" || item.sourceName === "Notion" || /^[a-f0-9-]{32,36}$/i.test(String(item.externalId || item.id || ""))) && (
+              <NotionDebatesPanel
+                pageId={String(item.externalId || item.id || "")}
+                pageTitle={formatNotionDisplayPathText(parsed.rawTitle || item.name || "")}
+                pageUrl={item.externalUrl || item.url || undefined}
+                currentUser={currentUser}
+                compact={true}
+                defaultOpen={false}
+              />
+            )}
             <VisibleActivityDetails><ActivityContentPanel
               activity={activity}
               currentUser={currentUser}

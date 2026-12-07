@@ -11,6 +11,7 @@ import {getUnverifiedPageReason} from '@/lib/deletedPages';
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { parseVisualParts } from "@/lib/visualTitleParser";
 import { formatNotionSourceDisplayName, formatNotionDisplayPathText } from "@/lib/notionBaseCatalog";
+import { NotionDebatesPanel } from "@/components/NotionDebatesPanel";
 import {
   Copy,
   Play,
@@ -574,6 +575,19 @@ function DetailsPaneComponent({
         {/* Grupos de WhatsApp detectados automáticamente para esta actividad */}
         {isNotion && (
           <ActivityWhatsappGroups title={item.name || ""} currentUser={currentUser} />
+        )}
+
+        {/* Debates de Notion (comentarios en vivo + @menciones internas) */}
+        {isNotion && (item.externalId || item.id) && (
+          <NotionDebatesPanel
+            pageId={String(item.externalId || item.id)}
+            pageTitle={formatNotionDisplayPathText(parsed.rawTitle || item.name || "")}
+            pageUrl={item.externalUrl || (item.target?.startsWith("http") ? item.target : undefined)}
+            currentUser={currentUser}
+            compact={true}
+            defaultOpen={true}
+            maxHeightClass="max-h-[240px]"
+          />
         )}
 
         {/* Tarjeta VISTA PREVIA DE IMAGEN (Si es archivo de imagen) */}
