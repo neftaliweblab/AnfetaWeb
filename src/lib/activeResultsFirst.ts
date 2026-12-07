@@ -2,7 +2,7 @@ import {searchDatabaseName} from './searchDatabase';
 import {formatNotionSourceDisplayName} from './notionBaseCatalog';
 import {progressiveStage,PROGRESSIVE_WORKFLOW_PRIMARY} from '@/services/progressiveWorkflow';
 import {workflowState} from '@/services/activityWorkflow';
-import {parseVisualParts, formatAreaLabel, resolveItemDomain} from '@/lib/visualTitleParser';
+import {parseVisualParts, formatAreaLabel, resolveItemDomain, detectFinanceFlow} from '@/lib/visualTitleParser';
 import {normalizePerson} from '@/services/identityNormalizer';
 import {resultAssignedPerson} from '@/services/activityTags';
 import {resultMonthKey,sortMonthGroups} from './searchMonthOrder';
@@ -44,7 +44,11 @@ export function isBillingItem(item: any): boolean {
 export function isCobroItem(item: any): boolean {
   if (!item) return false;
   const src = String(item?.sourceName || item?.externalSourceName || item?.path || item?.databaseName || '').toLowerCase();
-  const name = String(item?.name || item?.title || item?.Name || item?.Title || '').toLowerCase();
+  const rawName = String(item?.name || item?.title || item?.Name || item?.Title || '');
+  const name = rawName.toLowerCase();
+  const flow = detectFinanceFlow(rawName);
+  if (flow === 'egreso') return false;
+  if (flow === 'ingreso') return true;
 
   // 1. Si explícitamente tiene prefijo o token de pago, NO es cobro
   if (
@@ -99,7 +103,11 @@ export function isCobroItem(item: any): boolean {
 export function isPagoItem(item: any): boolean {
   if (!item) return false;
   const src = String(item?.sourceName || item?.externalSourceName || item?.path || item?.databaseName || '').toLowerCase();
-  const name = String(item?.name || item?.title || item?.Name || item?.Title || '').toLowerCase();
+  const rawName = String(item?.name || item?.title || item?.Name || item?.Title || '');
+  const name = rawName.toLowerCase();
+  const flow = detectFinanceFlow(rawName);
+  if (flow === 'ingreso') return false;
+  if (flow === 'egreso') return true;
 
   // 1. Si explícitamente tiene prefijo o token de cobro, NO es pago
   if (

@@ -3,6 +3,8 @@
 import {createPortal} from "react-dom";
 import React, { useState, useRef, useEffect } from "react";
 import { Star, Globe, Folder, FileText, Database, Search, Layers, ChevronDown, LayoutGrid } from "lucide-react";
+import { FinanceFlowBadge } from "../FinanceFlowBadge";
+import type { FinanceFlow } from "@/lib/visualTitleParser";
 
 interface ScopePillsRowProps {
   selectedScope: string;
@@ -21,6 +23,7 @@ export interface ScopeItem {
   label: string;
   category: ScopeCategory;
   icon?: React.ComponentType<{ className?: string; style?: React.CSSProperties }> | null;
+  financeFlow?: FinanceFlow;
   badge?: string;
   tooltip: string;
 }
@@ -49,8 +52,8 @@ const FILTER_SCOPES: ScopeItem[] = [
   { id: "Programas", label: "Software", category: "filter", icon: Search, badge: "FILTRO", tooltip: "Filtro de Software / Desarrollo dentro de base Revisiones" },
   { id: "Plantillas", label: "Plantillas", category: "filter", icon: FileText, badge: "FILTRO", tooltip: "Plantillas operativas en Revisiones (#ffase00, aaprtuz, ee-d11 / nn-e11)" },
   { id: "Vistas", label: "Vistas", category: "filter", icon: LayoutGrid, badge: "FILTRO", tooltip: "Vistas y tableros de Notion (vvist, vvsz, ttabl, Egresos / Ingresos)" },
-  { id: "zPAGAR", label: "zPAGAR", category: "filter", icon: Search, badge: "FILTRO", tooltip: "Filtro de cuentas y actividades de pago por realizar" },
-  { id: "zCOBRAR", label: "zCOBRAR", category: "filter", icon: Search, badge: "FILTRO", tooltip: "Filtro de cobranzas y cobros pendientes" },
+  { id: "zPAGAR", label: "zE", category: "filter", financeFlow: "egreso", badge: "FILTRO", tooltip: "Filtro de Egresos (zE / EEGRE / pagos por realizar)" },
+  { id: "zCOBRAR", label: "zI", category: "filter", financeFlow: "ingreso", badge: "FILTRO", tooltip: "Filtro de Ingresos (zI / IINGRE / cobros pendientes)" },
 ];
 
 export function ScopePillsRow({
@@ -126,7 +129,9 @@ export function ScopePillsRow({
         className={`flex items-center rounded border transition-all shrink-0 cursor-pointer ${baseClass}`}
         title={isDominant && dominantScope ? `${item.tooltip} · Mayoría de resultados actuales (${dominantScope.count} · ${dominantScope.share}%)` : item.tooltip}
       >
-        {Icon && (
+        {item.financeFlow ? (
+          <FinanceFlowBadge flow={item.financeFlow} scale={scale} variant="pill" />
+        ) : Icon ? (
           <Icon
             style={{ width: `${Math.round(12 * scale)}px`, height: `${Math.round(12 * scale)}px` }}
             className={`shrink-0 ${
@@ -141,7 +146,7 @@ export function ScopePillsRow({
                 : ""
             }`}
           />
-        )}
+        ) : null}
         <span>{item.label}</span>
         {isDominant && dominantScope && (
           <span

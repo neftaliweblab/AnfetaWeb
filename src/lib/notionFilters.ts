@@ -1,6 +1,7 @@
 import { indexedContentText } from '../services/advancedQuery';
 import {matchesSearchDatabase} from './searchDatabase';
 import { isNotionViewItem, isTemplateItem } from './notionViewsCatalog';
+import { detectFinanceFlow } from './visualTitleParser';
 import { ResultItem } from "@/components/ResultsViewHost/ResultsVirtualTable";
 
 export function isNotionItem(x: ResultItem): boolean {
@@ -141,24 +142,32 @@ export function filterByNotionBase(items: ResultItem[], baseTag: string): Result
       return items.filter(x => isNotionItem(x) && isNotionViewItem(x));
 
     case "zpagar":
+    case "ze":
       return items.filter((x) => {
         if (!isNotionItem(x)) return false;
         const src = (x.sourceName || (x as any).externalSourceName || "").toLowerCase();
         const name = (x.name || "").toLowerCase();
         return (
-          (src.includes("pagar") || src.includes("cobrar y pagar") || src.includes("revision")) &&
-          (/(?:pagar|zpagar|ppago|ppaga|ppag)\b/.test(name) || /(?<![\w@.\/-])(?:saprtuz|aaprtuz|aartuz|aapr|aprtuz|prtuz|rtuz|tuz|uz|z)p\b/i.test(name) || name.includes("pago"))
+          (src.includes("pagar") || src.includes("cobrar y pagar") || src.includes("bdzu") || src.includes("revision")) &&
+          (detectFinanceFlow(x.name || "") === "egreso" ||
+            /(?:pagar|zpagar|ppago|ppaga|ppag)\b/.test(name) ||
+            /(?<![\w@.\/-])(?:saprtuz|aaprtuz|aartuz|aapr|aprtuz|prtuz|rtuz|tuz|uz|z)p\b/i.test(name) ||
+            name.includes("pago"))
         );
       });
 
     case "zcobrar":
+    case "zi":
       return items.filter((x) => {
         if (!isNotionItem(x)) return false;
         const src = (x.sourceName || (x as any).externalSourceName || "").toLowerCase();
         const name = (x.name || "").toLowerCase();
         return (
-          (src.includes("cobrar") || src.includes("cobrar y pagar") || src.includes("revision")) &&
-          (/(?:cobrar|zcobrar|ccobro|ccobr|ccob|cobranza)\b/.test(name) || /(?<![\w@.\/-])(?:saprtuz|aaprtuz|aartuz|aapr|aprtuz|prtuz|rtuz|tuz|uz|z)c\b/i.test(name) || name.includes("cobro"))
+          (src.includes("cobrar") || src.includes("cobrar y pagar") || src.includes("bdzu") || src.includes("revision")) &&
+          (detectFinanceFlow(x.name || "") === "ingreso" ||
+            /(?:cobrar|zcobrar|ccobro|ccobr|ccob|cobranza)\b/.test(name) ||
+            /(?<![\w@.\/-])(?:saprtuz|aaprtuz|aartuz|aapr|aprtuz|prtuz|rtuz|tuz|uz|z)c\b/i.test(name) ||
+            name.includes("cobro"))
         );
       });
 

@@ -493,6 +493,13 @@ test('13) Códigos con año completo de 4 dígitos (11NOV.E.f27.2026) y finanzas
   const financeBadgeSrc = fs.readFileSync(path.join(root, 'src/components/FinanceFlowBadge.tsx'), 'utf8');
   assert.match(financeBadgeSrc, /text-red-400/);
   assert.match(financeBadgeSrc, /text-emerald-400/);
+  const scopePillsSrc = fs.readFileSync(path.join(root, 'src/components/ResultsViewHost/ScopePillsRow.tsx'), 'utf8');
+  assert.match(scopePillsSrc, /label: "zE".*financeFlow: "egreso"/);
+  assert.match(scopePillsSrc, /label: "zI".*financeFlow: "ingreso"/);
+  assert.equal(isPagoItem({ name: fullYearTitle, source: 'Notion', sourceName: 'Cobrar y pagar' }), true);
+  assert.equal(isCobroItem({ name: fullYearTitle, source: 'Notion', sourceName: 'Cobrar y pagar' }), false);
+  assert.equal(isCobroItem({ name: shortYearIngreso, source: 'Notion', sourceName: 'Cobrar y pagar' }), true);
+  assert.equal(isPagoItem({ name: shortYearIngreso, source: 'Notion', sourceName: 'Cobrar y pagar' }), false);
   const tableSrc = fs.readFileSync(path.join(root, 'src/components/ResultsViewHost/ResultsVirtualTable.tsx'), 'utf8');
   assert.match(tableSrc, /FinanceFlowBadge/);
   assert.match(tableSrc, /toggleGroupCollapsed/);
