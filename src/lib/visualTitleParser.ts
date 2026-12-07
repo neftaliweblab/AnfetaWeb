@@ -321,8 +321,8 @@ export function parseVisualParts(rawName: string, status?: string, contentSnippe
       display = display.replace(areaMatch[0], ' ');
     }
   }
-  // Retirar códigos técnicos oficiales duplicados restantes (SSEO, AAPLI, WWEBS, etc.) sin tocar "SEO" en descripción útil
-  display = display.replace(/(?<![\w_.])(?:sseo|wwebs|aads|aapli|pprog|ssoft|ddise|rrede|mmaps|bbibl|ccoti|cchat|rrapi)(?![\w_.])/gi, ' ');
+  // Retirar códigos técnicos oficiales duplicados restantes (SSEO, AAPLI, WWEBS, EEGRE, IINGRE, etc.) sin tocar "SEO" en descripción útil ni el título original en Notion
+  display = display.replace(/(?<![\w_.])(?:sseo|wwebs|aads|aapli|pprog|ssoft|ddise|rrede|mmaps|bbibl|ccoti|cchat|rrapi|eegre?s?|iingre?s?)(?![\w_.])/gi, ' ');
 
   // 6. Extraer fase/orden (fNN / ffaseNN / 01.00 / f27.2026) sin confundir años (2026), versiones (v2.0) ni 0./1. sueltos
   const trailingFaseMatch = display.match(/(?<![\w_.])(?:ffase|fase)(\d{1,3}(?:\.(?:\d{1,2}|\d{4}))?)(?![\w.])/i);

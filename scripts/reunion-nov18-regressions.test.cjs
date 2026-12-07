@@ -434,8 +434,9 @@ test('13) Códigos con año completo de 4 dígitos (11NOV.E.f27.2026) y finanzas
   assert.equal(parsedFull.orderCode, 'f27.2026');
   assert.deepEqual(formatDisplayOrderParts(parsedFull.orderCode), { full: '27.2026', major: '27', minor: '.2026' });
   assert.equal(parsedFull.domain, 'acallimartinez.com');
-  assert.doesNotMatch(parsedFull.title, /11NOV\.E\.f27\.2026|\.E\.f27/i);
-  assert.doesNotMatch(calendarDisplayTitle(fullYearTitle, 'acallimartinez.com'), /11NOV\.E\.f27\.2026/i);
+  assert.doesNotMatch(parsedFull.title, /11NOV\.E\.f27\.2026|\.E\.f27|\bEEGRE\b/i);
+  assert.match(parsedFull.rawTitle, /\bEEGRE\b/);
+  assert.doesNotMatch(calendarDisplayTitle(fullYearTitle, 'acallimartinez.com'), /11NOV\.E\.f27\.2026|\bEEGRE\b/i);
   assert.deepEqual(resultMonth({ name: fullYearTitle }), { year: 2026, month: 11 });
   assert.equal(itemMatchesMonthFilter({ name: fullYearTitle }, '11NOV'), true);
 
@@ -453,6 +454,9 @@ test('13) Códigos con año completo de 4 dígitos (11NOV.E.f27.2026) y finanzas
   assert.equal(formatMonthBadgeLabel(parsedIngreso.monthCode), '12DIC');
   assert.equal(parsedIngreso.orderCode, 'f05.2026');
   assert.deepEqual(formatDisplayOrderParts(parsedIngreso.orderCode), { full: '5.2026', major: '5', minor: '.2026' });
+  assert.doesNotMatch(parsedIngreso.title, /\bIINGR(?:E)?\b/i);
+  assert.doesNotMatch(parseVisualParts('prtuzI | 💻 IINGRE -- | 🌐 1.cliente.com | 📅 11NOV.I.f27.26 Cobro cliente').title, /\bIINGRE\b/i);
+  assert.doesNotMatch(calendarDisplayTitle('prtuzI | 💻 IINGRE -- | 🌐 1.cliente.com | 📅 11NOV.I.f27.26 Cobro cliente', 'cliente.com'), /\bIINGRE\b/i);
   assert.deepEqual(resultMonth({ name: shortYearIngreso }), { year: 2026, month: 12 });
 
   // Otras ramas (.a., .w., .s.) conservan subfases de 2 dígitos sin alterarlas, pero sí aceptan año explícito de 4 dígitos
