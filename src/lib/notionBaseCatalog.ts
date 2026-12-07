@@ -19,3 +19,12 @@ export function formatNotionSourceDisplayName(rawSourceName?: string): string {
   if (/^cobrar\s+y\s+pagar$/i.test(clean)) return 'BDzU';
   return clean;
 }
+
+/** Reemplaza el prefijo visual "[Cobrar y pagar]" o menciones de ruta "Cobrar y pagar" por "BDzU" sin tocar el título real en Notion. */
+export function formatNotionDisplayPathText(rawText?: string): string {
+  const clean = String(rawText || '');
+  if (!clean) return '';
+  return clean
+    .replace(/^\s*\[Cobrar\s+y\s+pagar\]/i, '[BDzU]')
+    .replace(/\bCobrar\s+y\s+pagar\b/gi, 'BDzU');
+}

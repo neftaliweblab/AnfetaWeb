@@ -494,10 +494,11 @@ test('13) Códigos con año completo de 4 dígitos (11NOV.E.f27.2026) y finanzas
   assert.match(tableSrc, /Ocultar grupos/);
 
   // Ruta visible de "Cobrar y pagar" (base 2eeabd7d-91b7-81a5-a2ee-c9a20d3d656a) se muestra como BDzU
-  const { formatNotionSourceDisplayName, NOTION_BASE_DATABASE_IDS } = require(root + '/src/lib/notionBaseCatalog.ts');
+  const { formatNotionSourceDisplayName, formatNotionDisplayPathText, NOTION_BASE_DATABASE_IDS } = require(root + '/src/lib/notionBaseCatalog.ts');
   assert.equal(NOTION_BASE_DATABASE_IDS['2eeabd7d-91b7-815f-b649-000bfdc93a2b'], '2eeabd7d-91b7-81a5-a2ee-c9a20d3d656a');
   assert.equal(formatNotionSourceDisplayName('Cobrar y pagar'), 'BDzU');
   assert.equal(formatNotionSourceDisplayName('Revisiones'), 'Revisiones');
+  assert.equal(formatNotionDisplayPathText('[Cobrar y pagar] prtuzE | 💻 EEGRE --'), '[BDzU] prtuzE | 💻 EEGRE --');
   assert.equal(getItemGroupKey({ name: fullYearTitle, source: 'Notion', sourceName: 'Cobrar y pagar' }, 'database'), '🗃️ BDzU');
 });
 

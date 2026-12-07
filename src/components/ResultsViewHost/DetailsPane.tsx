@@ -10,7 +10,7 @@ import {getUnverifiedPageReason} from '@/lib/deletedPages';
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { parseVisualParts } from "@/lib/visualTitleParser";
-import { formatNotionSourceDisplayName } from "@/lib/notionBaseCatalog";
+import { formatNotionSourceDisplayName, formatNotionDisplayPathText } from "@/lib/notionBaseCatalog";
 import {
   Copy,
   Play,
@@ -344,7 +344,7 @@ function DetailsPaneComponent({
     item.type === "FOLDER" ||
     (targetPath && (targetPath.startsWith("/") || targetPath.includes(":\\")));
   const isNotion = !isDropbox || item.source === "Notion" || item.type === "PAGE";
-  const displayLocation = item.displayLocation || (targetPath ? targetPath.replace(/\\/g, "/") : "Notion");
+  const displayLocation = formatNotionDisplayPathText(item.displayLocation || (targetPath ? targetPath.replace(/\\/g, "/") : "Notion"));
   const isImage = isImageFile(targetPath) || isImageFile(item.name);
   const isPdf = /\.pdf$/i.test(targetPath) || /\.pdf$/i.test(item.name);
   const isDoc = /\.(docx?|odt|rtf)$/i.test(targetPath) || /\.(docx?|odt|rtf)$/i.test(item.name);

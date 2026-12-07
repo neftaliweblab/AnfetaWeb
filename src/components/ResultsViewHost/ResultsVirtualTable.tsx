@@ -15,7 +15,7 @@ import {matchesFlexibleOrQuotedQuery, type SearchMatchOptions} from '@/services/
 import {WorkflowStageBadge} from '../WorkflowStageBadge';
 import {OrderCodeBadge} from '../OrderCodeBadge';
 import {FinanceFlowBadge} from '../FinanceFlowBadge';
-import {formatNotionSourceDisplayName} from '@/lib/notionBaseCatalog';
+import {formatNotionSourceDisplayName, formatNotionDisplayPathText} from '@/lib/notionBaseCatalog';
 import {workflowState} from '@/services/activityWorkflow';
 import {detectActivityConflict} from '@/services/activityConflict';
 import {activeResultsFirst, sortResultGroups, isCompletedResult, getItemGroupKey, isBillingItem} from '@/lib/activeResultsFirst';
@@ -870,7 +870,7 @@ function ResultsVirtualTableComponent({
             }}
             onMouseLeave={handleTitleMouseLeave}
             style={{ fontSize: `${(12 * scale).toFixed(1)}px` }}
-            title={parsed.rawTitle || item.name}
+            title={formatNotionDisplayPathText(parsed.rawTitle || item.name)}
             className={'min-w-0 flex-1 block truncate font-semibold cursor-pointer '+(workflowState(item.updateStatus||'',item.name)==='completed'?'text-slate-400 line-through decoration-slate-400/60 decoration-1 opacity-75':'text-[#E2E8F0] hover:text-purple-300')}
           >
             {highlightMatch(parsed.title)}
@@ -1520,7 +1520,7 @@ function ResultsVirtualTableComponent({
             return gridDomain ? (
               <span className="inline-flex items-center truncate max-w-[140px] rounded bg-[#1E293B]/70 border border-[#60A5FA]/30 px-1.5 py-0.5 text-[#93C5FD] font-mono font-medium">{highlightMatch(gridDomain)}</span>
             ) : (
-              <span className="truncate max-w-[90px] text-[#64748B] font-mono">{item.sourceName || "—"}</span>
+              <span className="truncate max-w-[90px] text-[#64748B] font-mono">{formatNotionSourceDisplayName(item.sourceName) || "—"}</span>
             );
           })()}
           {(item.scheduledDate || item.serverModified) && (

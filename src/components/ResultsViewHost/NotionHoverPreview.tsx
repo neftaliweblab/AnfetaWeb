@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SearchResultRow } from '@/types/anfeta';
 import { calendarDisplayTitle, calendarDomain } from '@/services/calendarPresentation';
+import { formatNotionSourceDisplayName } from '@/lib/notionBaseCatalog';
 import { hoverPreviewBounds, previewPageId, loadNotionPreview, invalidateNotionPreview } from '@/lib/notionPreviewResource';
 import { NotionPreviewBlock, type PreviewBlock } from './NotionPreviewBlock';
 import { ActivityTitleFieldEditor } from '../ActivityTitleFieldEditor';
@@ -92,6 +93,7 @@ export function NotionHoverPreview({ item, anchorRect, isOpen, onMouseEnter, onM
   const rawName = overrideTitle || item.name || '';
   const title = calendarDisplayTitle(rawName),
     domain = calendarDomain(rawName, item.domainChip || item.domain || '');
+  const sourceLabel = formatNotionSourceDisplayName(item.sourceName || item.externalSourceName);
   const bounds = hoverPreviewBounds(anchorRect, viewport.width, viewport.height);
 
   return createPortal(
@@ -123,7 +125,9 @@ export function NotionHoverPreview({ item, anchorRect, isOpen, onMouseEnter, onM
     >
       <header className="shrink-0 border-b border-purple-800 bg-[#21123B] px-4 py-3">
         <div className="flex items-center justify-between gap-2 mb-1">
-          <p className="text-xs text-purple-300">Vista previa de Notion · {domain}</p>
+          <p className="text-xs text-purple-300">
+            Vista previa de Notion · {sourceLabel ? `${sourceLabel} · ` : ''}{domain}
+          </p>
           <button
             type="button"
             onClick={() => {
