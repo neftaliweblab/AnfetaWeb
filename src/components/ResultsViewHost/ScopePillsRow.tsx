@@ -11,6 +11,7 @@ interface ScopePillsRowProps {
   onToggleFavorites: () => void;
   onOpenSettings?: () => void;
   textScale?: string;
+  dominantScope?: { scopeId?: string; label: string; count: number; share: number } | null;
 }
 
 export type ScopeCategory = "source" | "database" | "filter";
@@ -36,6 +37,7 @@ const SOURCE_SCOPES: ScopeItem[] = [
 // 2. Bases de datos reales (identificadas con BD)
 const DATABASE_SCOPES: ScopeItem[] = [
   { id: "Revisiones", label: "Revisiones", category: "database", icon: Database, badge: "BD", tooltip: "Base real Revisiones · conserva la búsqueda y los filtros activos" },
+  { id: "BDzU", label: "BDzU", category: "database", icon: Database, badge: "BD", tooltip: "Base real BDzU (Ingresos y Egresos) · conserva la búsqueda y los filtros activos" },
   { id: "zClientes", label: "Clientes", category: "database", icon: Database, badge: "BD", tooltip: "Base real Clientes · conserva la búsqueda y los filtros activos" },
   { id: "zDominios", label: "Dominios", category: "database", icon: Database, badge: "BD", tooltip: "Base real Dominios · sitios web y servidores" },
   { id: "zProyectos", label: "zProyectos", category: "database", icon: Database, badge: "BD", tooltip: "Base real de Catálogo de Programas y Proyectos" },
@@ -58,6 +60,7 @@ export function ScopePillsRow({
   onToggleFavorites,
   onOpenSettings,
   textScale = "100%",
+  dominantScope = null,
 }: ScopePillsRowProps) {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null),menuRef=useRef<HTMLDivElement>(null);
@@ -88,12 +91,15 @@ export function ScopePillsRow({
 
   const renderScopeButton = (item: ScopeItem) => {
     const isSelected = selectedScope === item.id;
+    const isDominant = Boolean(!isSelected && dominantScope?.scopeId && dominantScope.scopeId === item.id);
     const Icon = item.icon;
 
     let baseClass = "";
     if (item.category === "database") {
       baseClass = isSelected
         ? "bg-[#0284C7] border-cyan-300 text-white font-bold shadow-[0_0_8px_rgba(2,132,199,0.5)]"
+        : isDominant
+        ? "bg-[#0B2A3C] border-[#38BDF8] text-[#E0F2FE] font-semibold shadow-[0_0_10px_rgba(56,189,248,0.4)] ring-1 ring-cyan-400/40"
         : "bg-[#0C1B2B] border-cyan-800/60 text-cyan-100 hover:border-cyan-400 hover:bg-[#11263C] hover:text-white";
     } else if (item.category === "filter") {
       baseClass = isSelected
@@ -102,6 +108,8 @@ export function ScopePillsRow({
     } else {
       baseClass = isSelected
         ? "bg-[#0C4A6E] border-[#38BDF8] text-[#38BDF8] font-bold shadow-[0_0_6px_rgba(56,189,248,0.25)]"
+        : isDominant
+        ? "bg-[#0B2A3C] border-[#38BDF8] text-[#E0F2FE] font-semibold shadow-[0_0_10px_rgba(56,189,248,0.4)] ring-1 ring-cyan-400/40"
         : "bg-[#161F2C] border-[#26354A] text-[#F8FAFC] hover:bg-[#1E293B] hover:text-[#FFFFFF]";
     }
 
@@ -116,7 +124,7 @@ export function ScopePillsRow({
           gap: `${Math.round(4 * scale)}px`,
         }}
         className={`flex items-center rounded border transition-all shrink-0 cursor-pointer ${baseClass}`}
-        title={item.tooltip}
+        title={isDominant && dominantScope ? `${item.tooltip} · Mayoría de resultados actuales (${dominantScope.count} · ${dominantScope.share}%)` : item.tooltip}
       >
         {Icon && (
           <Icon
@@ -124,6 +132,8 @@ export function ScopePillsRow({
             className={`shrink-0 ${
               isSelected
                 ? "text-white"
+                : isDominant
+                ? "text-[#38BDF8]"
                 : item.category === "database"
                 ? "text-cyan-400"
                 : item.category === "filter"
@@ -133,6 +143,14 @@ export function ScopePillsRow({
           />
         )}
         <span>{item.label}</span>
+        {isDominant && dominantScope && (
+          <span
+            style={{ fontSize: `${Math.max(8, 8.5 * scale).toFixed(1)}px` }}
+            className="px-1 py-0.2 rounded font-mono font-bold bg-[#061A26] text-[#7DD3FC] border border-cyan-400/50 shrink-0"
+          >
+            {dominantScope.share}%
+          </span>
+        )}
         {item.badge && (
           <span
             style={{ fontSize: `${Math.max(7, 7.5 * scale).toFixed(1)}px` }}
@@ -195,7 +213,7 @@ export function ScopePillsRow({
         <div className="h-4 w-px bg-[#26354A] mx-0.5 shrink-0" />
 
         {/* 2. Bases Reales (BD) */}
-        {DATABASE_SCOPES.slice(0, 3).map(renderScopeButton)}
+        {DATABASE_SCOPES.slice(0, 4).map(renderScopeButton)}
 
         <div className="h-4 w-px bg-[#26354A] mx-0.5 shrink-0" />
 
@@ -228,7 +246,7 @@ export function ScopePillsRow({
               <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-cyan-400 border-b border-[#1E293B]">
                 Bases adicionales (BD)
               </div>
-              {DATABASE_SCOPES.slice(3).map((item) => (
+              {DATABASE_SCOPES.slice(4).map((item) => (
                 <button
                   key={item.id}
                   role="menuitem" type="button"

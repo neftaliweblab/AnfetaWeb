@@ -500,3 +500,66 @@ test('13) Códigos con año completo de 4 dígitos (11NOV.E.f27.2026) y finanzas
   assert.equal(formatNotionSourceDisplayName('Revisiones'), 'Revisiones');
   assert.equal(getItemGroupKey({ name: fullYearTitle, source: 'Notion', sourceName: 'Cobrar y pagar' }, 'database'), '🗃️ BDzU');
 });
+
+test('14) Predictivo resalta en primer lugar la base/ubicación donde vive la mayoría de resultados (BDzU, Revisiones, Dropbox, etc.)', () => {
+  const {
+    computeInlineSuggestions,
+    computeDominantLocation,
+    itemMatchesLocationBase,
+    predictiveExcludeToken,
+  } = require(root + '/src/lib/inlinePredictiveEngine.ts');
+
+  const bdzuRows = [
+    { id: '1', name: 'prtuzI | 💻 IINGRE | 🌐 1.cliente1.com | 📅 11NOV.I.f10.2026 Cobro 1', source: 'Notion', sourceName: 'Cobrar y pagar', assignedPerson: 'John' },
+    { id: '2', name: 'prtuzI | 💻 IINGRE | 🌐 1.cliente2.com | 📅 11NOV.I.f15.2026 Cobro 2', source: 'Notion', sourceName: 'Cobrar y pagar', assignedPerson: 'John' },
+    { id: '3', name: 'prtuzI | 💻 IINGRE | 🌐 1.cliente3.com | 📅 11NOV.I.f20.2026 Cobro 3', source: 'Notion', sourceName: 'Cobrar y pagar', assignedPerson: 'John' },
+  ];
+  const bdzuSugs = computeInlineSuggestions('prtuzi', bdzuRows, []);
+  assert.equal(bdzuSugs[0].type, 'database');
+  assert.equal(bdzuSugs[0].label, 'BDzU');
+  assert.equal(bdzuSugs[0].count, 3);
+  assert.equal(bdzuSugs[0].share, 100);
+  assert.equal(bdzuSugs[0].isPrimaryLocation, true);
+  assert.equal(predictiveExcludeToken(bdzuSugs[0]), '-bdzu');
+  assert.equal(itemMatchesLocationBase(bdzuRows[0], 'BDzU'), true);
+  assert.equal(itemMatchesLocationBase(bdzuRows[0], 'Revisiones'), false);
+
+  const domBdzu = computeDominantLocation(bdzuRows);
+  assert.equal(domBdzu?.label, 'BDzU');
+  assert.equal(domBdzu?.scopeId, 'BDzU');
+  assert.equal(domBdzu?.share, 100);
+
+  // Mezcla de bases donde Revisiones tiene mayoría (4 de 6 = 67%)
+  const mixedRows = [
+    { id: 'r1', name: 'prtuzR | 💻 AAPLI | 🌐 1.anfeta.com | Fix 1', source: 'Notion', sourceName: 'Revisiones' },
+    { id: 'r2', name: 'prtuzR | 💻 AAPLI | 🌐 1.anfeta.com | Fix 2', source: 'Notion', sourceName: 'Revisiones' },
+    { id: 'r3', name: 'prtuzR | 💻 AAPLI | 🌐 1.anfeta.com | Fix 3', source: 'Notion', sourceName: 'Revisiones' },
+    { id: 'r4', name: 'prtuzR | 💻 AAPLI | 🌐 1.anfeta.com | Fix 4', source: 'Notion', sourceName: 'Revisiones' },
+    { id: 'c1', name: 'Cliente anfeta.com', source: 'Notion', sourceName: 'Clientes' },
+    { id: 'd1', name: 'anfeta-logo.png', source: 'Dropbox', sourceName: 'Dropbox', type: 'FILE' },
+  ];
+  const mixedSugs = computeInlineSuggestions('anfeta', mixedRows, []);
+  assert.equal(mixedSugs[0].type, 'database');
+  assert.equal(mixedSugs[0].label, 'Revisiones');
+  assert.equal(mixedSugs[0].share, 67);
+  assert.equal(mixedSugs[0].isPrimaryLocation, true);
+  assert.equal(computeDominantLocation(mixedRows)?.scopeId, 'Revisiones');
+
+  // Archivos mayoritariamente en Dropbox
+  const dropboxRows = [
+    { id: 'f1', name: 'logo-final.png', source: 'Dropbox', sourceName: 'Dropbox', type: 'FILE' },
+    { id: 'f2', name: 'logo-dark.png', source: 'Dropbox', sourceName: 'Dropbox', type: 'FILE' },
+  ];
+  const dbxSugs = computeInlineSuggestions('logo', dropboxRows, []);
+  assert.equal(dbxSugs[0].type, 'database');
+  assert.equal(dbxSugs[0].label, 'Dropbox');
+  assert.equal(dbxSugs[0].isPrimaryLocation, true);
+  assert.equal(predictiveExcludeToken(dbxSugs[0]), '-source:dropbox');
+
+  // normalizeSearchTabConfig conserva criterios de tipo database
+  const cfg = normalizeSearchTabConfig({
+    activeCriteria: [{ id: 'database_bdzu', type: 'database', label: 'BDzU', value: 'BDzU', icon: '🗃️' }],
+  });
+  assert.equal(cfg.activeCriteria.length, 1);
+  assert.equal(cfg.activeCriteria[0].type, 'database');
+});

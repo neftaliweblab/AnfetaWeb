@@ -855,6 +855,8 @@ function checkSingleToken(
         has = searchable.includes("cobrar") || srcName.includes("cobrar");
       } else if (cleanSp === "bdzu") {
         has = searchable.includes("bdzu") || srcName.includes("bdzu") || srcName.includes("cobrar y pagar");
+      } else if (cleanSp === "dropbox") {
+        has = String(item.source || "").toLowerCase() === "dropbox" || srcName === "dropbox" || !isNotionRow(item);
       } else if (
         cleanSp === "plantilla" ||
         cleanSp === "plantillas" ||

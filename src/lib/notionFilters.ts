@@ -29,6 +29,7 @@ export function isNotionItem(x: ResultItem): boolean {
     src.includes("proyecto") ||
     src.includes("cobrar") ||
     src.includes("pagar") ||
+    src.includes("bdzu") ||
     src.includes("correo")
   );
 }
@@ -119,6 +120,10 @@ export function filterByNotionBase(items: ResultItem[], baseTag: string): Result
     case "zproyectos":
     case "proyectos":
       return items.filter(x=>fromBase(x,/programa|proyecto/i,/^\[(?:programas|proyectos)|\bzproyectos?\b/i));
+
+    case "bdzu":
+    case "cobrar y pagar":
+      return items.filter(x=>fromBase(x,/cobrar\s+y\s+pagar|bdzu/i,/^\[(?:cobrar\s+y\s+pagar|bdzu)|\bbdzu\b/i));
 
     case "software":
     case "programas":

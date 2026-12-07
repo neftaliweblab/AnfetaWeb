@@ -27,6 +27,7 @@ import {
   ActiveSearchCriterion,
   InlineSearchSuggestion,
   computeInlineSuggestions,
+  predictiveExcludeToken,
 } from "@/lib/inlinePredictiveEngine";
 
 interface SearchInputBarProps {
@@ -159,7 +160,7 @@ export function SearchInputBar({
       const available=row.clientWidth-fixed-200-Array.from(row.children).length*8-20;
         const widths=Array.from(sizing.children).map(el=>(el as HTMLElement).offsetWidth+6);
       let count=0,used=0;
-      for(let i=0;i<Math.min(3,widths.length);i++){const next=used+widths[i];if(next+(i+1<widths.length?44:0)>available)break;used=next;count++;}
+      for(let i=0;i<Math.min(4,widths.length);i++){const next=used+widths[i];if(next+(i+1<widths.length?44:0)>available)break;used=next;count++;}
         setMaxVisible(count);
       });
     };
@@ -259,48 +260,80 @@ export function SearchInputBar({
         {/* 3. Sugerencias Predictivas DENTRO DEL CONTENEDOR EN LA MISMA FILA */}
         {query.trim().length > 0 && suggestions.length > 0 && (
           <div data-inline-suggestions className="flex items-center gap-1.5 shrink-0 select-none py-0.5">
-            {visibleSuggestions.map((sug) => (
-              <div
-                key={sug.id}
-                className="inline-flex items-center rounded text-[11px] bg-[#1A2536] border border-[#2A3B52] overflow-hidden shrink-0 transition"
-              >
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onSelectSuggestion?.(sug);
-                    inputRef.current?.focus();
-                  }}
-                  className="flex items-center gap-1 px-1.5 py-0.5 hover:bg-cyan-950 hover:text-cyan-300 text-slate-300 transition cursor-pointer"
-                  title={`Incluir +${sug.label} (${sug.count} coincidencias)`}
+            {visibleSuggestions.map((sug) => {
+              const isPrimaryLoc = Boolean(sug.isPrimaryLocation);
+              const isLoc = sug.type === "database";
+              return (
+                <div
+                  key={sug.id}
+                  className={
+                    "inline-flex items-center rounded text-[11px] overflow-hidden shrink-0 transition " +
+                    (isPrimaryLoc
+                      ? "bg-[#0B2A3C] border border-[#38BDF8] shadow-[0_0_10px_rgba(56,189,248,0.35)] ring-1 ring-cyan-400/35"
+                      : isLoc
+                      ? "bg-[#112436] border border-cyan-700/70"
+                      : "bg-[#1A2536] border border-[#2A3B52]")
+                  }
                 >
-                  <span className="text-cyan-400 font-bold">+</span>
-                  <span>{sug.label}</span>
-                  <span className="text-[10px] text-slate-400 font-mono bg-[#111824] px-1 rounded">
-                    {sug.count}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (onExcludeSuggestion) {
-                      onExcludeSuggestion(sug);
-                    } else {
-                      const excludeToken = `-${sug.label.toLowerCase()}`;
-                      const trimmed = (query || "").trim();
-                      onChangeQuery(trimmed ? `${trimmed} ${excludeToken}` : excludeToken);
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onSelectSuggestion?.(sug);
+                      inputRef.current?.focus();
+                    }}
+                    className={
+                      "flex items-center gap-1 px-1.5 py-0.5 transition cursor-pointer " +
+                      (isPrimaryLoc
+                        ? "hover:bg-cyan-900/70 text-[#E0F2FE] font-semibold"
+                        : "hover:bg-cyan-950 hover:text-cyan-300 text-slate-300")
                     }
-                    inputRef.current?.focus();
-                  }}
-                  className="px-1.5 py-0.5 text-rose-400 hover:text-white hover:bg-rose-900/70 border-l border-[#2A3B52] font-bold cursor-pointer transition text-xs"
-                  title={`Excluir -${sug.label} de la búsqueda`}
-                >
-                  -
-                </button>
-              </div>
-            ))}
+                    title={
+                      isPrimaryLoc
+                        ? `Mayoría de resultados en ${sug.label} (${sug.count}${sug.share ? ` · ${sug.share}%` : ""}) — clic en + para filtrar solo aquí`
+                        : `Incluir +${sug.label} (${sug.count} coincidencias${sug.share ? ` · ${sug.share}%` : ""})`
+                    }
+                  >
+                    <span className={isPrimaryLoc ? "text-[#38BDF8] font-extrabold" : "text-cyan-400 font-bold"}>+</span>
+                    {isLoc && <span className="text-[10px]" aria-hidden="true">{sug.icon || "🗃️"}</span>}
+                    <span>{sug.label}</span>
+                    <span
+                      className={
+                        "text-[10px] font-mono px-1 rounded " +
+                        (isPrimaryLoc
+                          ? "bg-[#061A26] text-[#7DD3FC] font-bold"
+                          : "bg-[#111824] text-slate-400")
+                      }
+                    >
+                      {sug.count}
+                      {isLoc && sug.share ? ` · ${sug.share}%` : ""}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (onExcludeSuggestion) {
+                        onExcludeSuggestion(sug);
+                      } else {
+                        const excludeToken = predictiveExcludeToken(sug);
+                        const trimmed = (query || "").trim();
+                        onChangeQuery(trimmed ? `${trimmed} ${excludeToken}` : excludeToken);
+                      }
+                      inputRef.current?.focus();
+                    }}
+                    className={
+                      "px-1.5 py-0.5 text-rose-400 hover:text-white hover:bg-rose-900/70 border-l font-bold cursor-pointer transition text-xs " +
+                      (isPrimaryLoc ? "border-cyan-500/50" : "border-[#2A3B52]")
+                    }
+                    title={`Excluir ${predictiveExcludeToken(sug)} de la búsqueda`}
+                  >
+                    -
+                  </button>
+                </div>
+              );
+            })}
 
             {/* Botón compacto +N con las sugerencias restantes */}
             {remainingSuggestions.length > 0 && (
@@ -328,7 +361,14 @@ export function SearchInputBar({
                       {remainingSuggestions.map((sug) => (
                         <div
                           key={sug.id}
-                          className="flex items-center justify-between rounded-md bg-[#162130] hover:bg-[#1D2B3E] border border-[#26374D] text-xs text-slate-300 transition group overflow-hidden"
+                          className={
+                            "flex items-center justify-between rounded-md text-xs transition group overflow-hidden border " +
+                            (sug.isPrimaryLocation
+                              ? "bg-[#0B2A3C] hover:bg-[#10384E] border-[#38BDF8] text-[#E0F2FE] font-semibold"
+                              : sug.type === "database"
+                              ? "bg-[#112436] hover:bg-[#17314A] border-cyan-700/70 text-cyan-100"
+                              : "bg-[#162130] hover:bg-[#1D2B3E] border-[#26374D] text-slate-300")
+                          }
                         >
                           <button
                             type="button"
@@ -343,7 +383,7 @@ export function SearchInputBar({
                             <span className="text-cyan-400 font-bold shrink-0">+</span>
                             <span className="truncate">{sug.icon ? `${sug.icon} ` : ""}{sug.label}</span>
                             <span className="text-[9.5px] text-slate-400 font-mono bg-[#0D131D] px-1 rounded ml-auto shrink-0">
-                              {sug.count}
+                              {sug.count}{sug.type === "database" && sug.share ? ` · ${sug.share}%` : ""}
                             </span>
                           </button>
                           <button
@@ -352,7 +392,7 @@ export function SearchInputBar({
                               if (onExcludeSuggestion) {
                                 onExcludeSuggestion(sug);
                               } else {
-                                const excludeToken = `-${sug.label.toLowerCase()}`;
+                                const excludeToken = predictiveExcludeToken(sug);
                                 const trimmed = (query || "").trim();
                                 onChangeQuery(trimmed ? `${trimmed} ${excludeToken}` : excludeToken);
                               }
@@ -360,7 +400,7 @@ export function SearchInputBar({
                               inputRef.current?.focus();
                             }}
                             className="px-2 py-1 text-rose-400 hover:text-white hover:bg-rose-900/80 border-l border-[#26374D] font-bold cursor-pointer text-xs transition shrink-0"
-                            title={`Excluir -${sug.label}`}
+                            title={`Excluir ${predictiveExcludeToken(sug)}`}
                           >
                             -
                           </button>
@@ -502,7 +542,7 @@ export function SearchInputBar({
           <IndexSyncStatus owner={currentUser} />
         </div>
       </div>
-      <div ref={sizingRef} aria-hidden="true" className="pointer-events-none invisible absolute flex whitespace-nowrap overflow-hidden" style={{top:0,left:0,width:1,height:1}}>{suggestions.map(sug=><span key={sug.id} className="flex shrink-0 items-center gap-1 border px-2 py-0.5 text-[11px]"><span>+</span><span>{sug.label}</span><span className="px-1 text-[10px] font-mono">{sug.count}</span></span>)}</div>
+      <div ref={sizingRef} aria-hidden="true" className="pointer-events-none invisible absolute flex whitespace-nowrap overflow-hidden" style={{top:0,left:0,width:1,height:1}}>{suggestions.map(sug=><span key={sug.id} className="flex shrink-0 items-center gap-1 border px-2 py-0.5 text-[11px]"><span>+</span>{sug.type==="database"&&<span>{sug.icon||"🗃️"}</span>}<span>{sug.label}</span><span className="px-1 text-[10px] font-mono">{sug.count}{sug.type==="database"&&sug.share?` · ${sug.share}%`:""}</span><span>-</span></span>)}</div>
     </div>
   );
 }

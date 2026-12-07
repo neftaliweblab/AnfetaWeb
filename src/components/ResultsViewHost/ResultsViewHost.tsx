@@ -36,7 +36,7 @@ import {ExportResults} from './ExportResults';
 import {NotionConnectionCheck} from './NotionConnectionCheck';
 import {sortSearchRows,lastSearchTerm,searchMexicoDay,itemMatchesScheduledDay} from '@/lib/searchPresentation';
 import {activeResultsFirst, orderSearchResults, isCobroItem, isPagoItem, isBillingItem, isCompletedResult, isFinalizedResult} from '@/lib/activeResultsFirst';
-import {type ActiveSearchCriterion, type InlineSearchSuggestion, itemMatchesStructuredType} from '@/lib/inlinePredictiveEngine';
+import {type ActiveSearchCriterion, type InlineSearchSuggestion, itemMatchesStructuredType, itemMatchesLocationBase, predictiveExcludeToken, computeDominantLocation} from '@/lib/inlinePredictiveEngine';
 import {retainSearchResults} from '@/lib/retainSearchResults';
 import {loadSearchIndex} from '@/lib/loadSearchIndex';
 import {PERSON_ALIASES,normalizePerson} from '@/services/identityNormalizer';
@@ -260,16 +260,19 @@ export function ResultsViewHost({
   const handleSelectSuggestion = (sug: InlineSearchSuggestion) => {
     setActiveCriteria(prev => {
       if (prev.some(c => c.id === sug.id)) return prev;
-      return [...prev.filter(c=>sug.type!=='person'||c.type!=='person'), { id: sug.id, type: sug.type, label: sug.label, value: sug.value, icon: sug.icon }];
+      return [...prev.filter(c=>(sug.type!=='person'||c.type!=='person')&&(sug.type!=='database'||c.type!=='database')), { id: sug.id, type: sug.type, label: sug.label, value: sug.value, icon: sug.icon }];
     });
     if (sug.type === 'person') {
       setResultPerson(sug.value);
+    } else if (sug.type === 'database' && sug.value.toLowerCase() === 'bdzu') {
+      if (billingFilter === 'exclude') setBillingFilter('include');
+      if (paymentFilter === 'exclude') setPaymentFilter('include');
     }
     focusSearch();
   };
 
   const handleExcludeSuggestion = (sug: InlineSearchSuggestion) => {
-    const excludeToken = `-${sug.label.toLowerCase()}`;
+    const excludeToken = predictiveExcludeToken(sug);
     setQuery(prev => {
       const trimmed = (prev || "").trim();
       if (!trimmed) return excludeToken;
@@ -2047,6 +2050,8 @@ export function ResultsViewHost({
           );
         } else if (crit.type === 'type') {
           res = res.filter(it => itemMatchesStructuredType(it, crit.value));
+        } else if (crit.type === 'database') {
+          res = res.filter(it => itemMatchesLocationBase(it, crit.value));
         }
       }
     }
@@ -2172,7 +2177,7 @@ export function ResultsViewHost({
           const scopeLow = String(scope || '').toLowerCase();
           if (scopeLow === 'zpagar' && paymentFilter === 'exclude') setPaymentFilter('only');
           else if (scopeLow === 'zcobrar' && billingFilter === 'exclude') setBillingFilter('only');
-          else if (scopeLow.startsWith('base:') && (scopeLow.includes('cobrar') || scopeLow.includes('pagar'))) {
+          else if (scopeLow === 'bdzu' || (scopeLow.startsWith('base:') && (scopeLow.includes('cobrar') || scopeLow.includes('pagar') || scopeLow.includes('bdzu')))) {
             if (billingFilter === 'exclude') setBillingFilter('include');
             if (paymentFilter === 'exclude') setPaymentFilter('include');
           }
@@ -2191,6 +2196,7 @@ export function ResultsViewHost({
         onToggleFavorites={() => setFilterFavorites(!filterFavorites)}
         onOpenSettings={onOpenSettings}
         textScale={textScale}
+        dominantScope={query.trim() && deferredQuery === query ? computeDominantLocation(filteredItems) : null}
       />
 
       {/* FRANJA C: Pestañas de Búsqueda Inmediatamente Encima del Campo */}
