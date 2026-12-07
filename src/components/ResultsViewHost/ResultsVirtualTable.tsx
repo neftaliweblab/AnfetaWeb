@@ -14,6 +14,8 @@ import {lastSearchTerm,isFutureScheduled,isFullMatch} from '@/lib/searchPresenta
 import {matchesFlexibleOrQuotedQuery, type SearchMatchOptions} from '@/services/advancedQuery';
 import {WorkflowStageBadge} from '../WorkflowStageBadge';
 import {OrderCodeBadge} from '../OrderCodeBadge';
+import {FinanceFlowBadge} from '../FinanceFlowBadge';
+import {formatNotionSourceDisplayName} from '@/lib/notionBaseCatalog';
 import {workflowState} from '@/services/activityWorkflow';
 import {detectActivityConflict} from '@/services/activityConflict';
 import {activeResultsFirst, sortResultGroups, isCompletedResult, getItemGroupKey, isBillingItem} from '@/lib/activeResultsFirst';
@@ -699,7 +701,9 @@ function ResultsVirtualTableComponent({
         displayPath = "Dropbox";
       }
     } else {
-      displayPath = item.sourceName || (targetPath ? targetPath.replace(/\\/g, "/").split("/").slice(-2, -1)[0] : "—");
+      displayPath =
+        formatNotionSourceDisplayName(item.sourceName) ||
+        (targetPath ? formatNotionSourceDisplayName(targetPath.replace(/\\/g, "/").split("/").slice(-2, -1)[0]) : "—");
     }
 
     return (
@@ -799,7 +803,11 @@ function ResultsVirtualTableComponent({
             >
             {renderIcon(item)}
           </span>
-          <ContentClassificationBadge title={item.name} domain={displayDomain}/>{parsed.area && (
+          <ContentClassificationBadge title={item.name} domain={displayDomain}/>
+          {parsed.financeFlow && (
+            <FinanceFlowBadge flow={parsed.financeFlow} scale={scale} variant="table" />
+          )}
+          {parsed.area && (
             <span
               style={{
                 fontSize: `${Math.max(8.5, 9 * scale).toFixed(1)}px`,
@@ -1229,7 +1237,11 @@ function ResultsVirtualTableComponent({
               )}
             </button>
             <span className="shrink-0">{renderIcon(item)}</span>
-            <ContentClassificationBadge title={item.name} domain={displayDomain}/>{parsed.area && (
+            <ContentClassificationBadge title={item.name} domain={displayDomain}/>
+            {parsed.financeFlow && (
+              <FinanceFlowBadge flow={parsed.financeFlow} scale={scale} variant="compact" />
+            )}
+            {parsed.area && (
               <span
                 style={{ fontSize: `${Math.max(8, 8.5 * scale).toFixed(1)}px` }}
                 className="shrink-0 px-1 py-0.2 rounded font-bold bg-[#1B4764]/40 border border-[#38B6FF]/60 text-[#7DD3FC]"

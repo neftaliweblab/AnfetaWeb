@@ -11,3 +11,11 @@ export const NOTION_BASE_DATABASE_IDS:Record<string,string>={
   "2eeabd7d-91b7-815f-b649-000bfdc93a2b": "2eeabd7d-91b7-81a5-a2ee-c9a20d3d656a",
   "2f1abd7d-91b7-8136-8cc2-000ba807c666": "2f1abd7d-91b7-81f5-bd6e-f2b1ecad4838"
 };
+
+/** Etiqueta visible para la ruta/base de Notion en la UI (mantiene compatibilidad con snapshots e IDs internos). */
+export function formatNotionSourceDisplayName(rawSourceName?: string): string {
+  const clean = String(rawSourceName || '').trim();
+  if (!clean) return '';
+  if (/^cobrar\s+y\s+pagar$/i.test(clean)) return 'BDzU';
+  return clean;
+}

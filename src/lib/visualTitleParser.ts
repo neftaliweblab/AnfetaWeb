@@ -11,14 +11,47 @@ export function resolveItemDomain(item: any, parsedDomain?: string): string {
   return normalizeFtfDomain(title, raw);
 }
 
+export type FinanceFlow = 'egreso' | 'ingreso' | '';
+
+/**
+ * Detecta si un título corresponde a un Egreso (salida) o Ingreso (entrada)
+ * usando códigos oficiales (EEGRE / IINGRE / IINGR), rama de fecha (.E. / .I.) o prefijo progresivo (prtuzE / prtuzI).
+ */
+export function detectFinanceFlow(rawTitle: string): FinanceFlow {
+  const text = String(rawTitle || '');
+  if (!text.trim()) return '';
+
+  const structStrand = text.match(/(?:📅\s*)?(?:0?[1-9]|1[0-2])(?:[A-Za-z]{3,4})?\.([ei])\.(?:f\d{1,3}|\d{1,2})\.(?:\d{2}|\d{4})(?!\d)/i);
+  if (structStrand) {
+    return structStrand[1].toLowerCase() === 'e' ? 'egreso' : 'ingreso';
+  }
+
+  const hasEegre = /(?<![\w_.])eegre?s?(?![\w_.])/i.test(text);
+  const hasIingre = /(?<![\w_.])iingre?s?(?![\w_.])/i.test(text);
+  if (hasEegre && !hasIingre) return 'egreso';
+  if (hasIingre && !hasEegre) return 'ingreso';
+
+  const hasProgE =
+    /(?<![\w@.\/-])(?:pprtuz|saprtuz|aaprtuz|aartuz|aapr|aprtuz|prtuz|rtuz|tuz|uz)e(?![\w@.\/-])/i.test(text) ||
+    /(?<![\w@.\/-])zE(?![\w@.\/-])/.test(text);
+  const hasProgI =
+    /(?<![\w@.\/-])(?:pprtuz|saprtuz|aaprtuz|aartuz|aapr|aprtuz|prtuz|rtuz|tuz|uz)i(?![\w@.\/-])/i.test(text) ||
+    /(?<![\w@.\/-])zI(?![\w@.\/-])/.test(text);
+  if (hasProgE && !hasProgI) return 'egreso';
+  if (hasProgI && !hasProgE) return 'ingreso';
+
+  return '';
+}
+
 export interface VisualParts {
   title: string;        // Título limpio para la tabla
   rawTitle: string;     // Título original completo sin tocar
   workflow: string;     // PENDIENTE, EN REVISIÓN, SUSPENDIDA, POR HACER, TERMINADA
   workflowColor: string;
   area: string;         // ADS, WEB, SEO, DIS, CONT, APP, PROG, MAPS, BIBLIA, etc.
+  financeFlow: FinanceFlow; // 'egreso' (EEGRE) | 'ingreso' (IINGRE/IINGR) | ''
   monthCode: string;    // ej: 11, 08AGO, 09SEP, 10OCT
-  orderCode: string;    // ej: 01.00, 04.00, f41.01, 15
+  orderCode: string;    // ej: 01.00, 04.00, f41.01, 15, f27.2026
   domain: string;       // ej: novakid.com, clinicaalfa.mx
   contentSnippet?: string;
 }
@@ -125,6 +158,7 @@ export function parseVisualParts(rawName: string, status?: string, contentSnippe
       workflow: '',
       workflowColor: '#94A3B8',
       area: '',
+      financeFlow: '',
       monthCode: '',
       orderCode: '',
       domain: '',
@@ -189,15 +223,22 @@ export function parseVisualParts(rawName: string, status?: string, contentSnippe
   let orderCode = '';
   let area = areaFromStage;
 
-  // 3a. Estructura moderna de títulos: 📅? MM[MES]?.c.fNN.OO o MM[MES]?.c.OO.SS (ej. 11.a.f41.01, 11NOV.a.f43.00, 11.s.01.00)
-  const structPhaseMatch = display.match(/(?:📅\s*)?(0?[1-9]|1[0-2])(?:[A-Za-z]{3,4})?\.([a-z])\.(f\d{1,3})\.(\d{2})(?!\d)/i);
-  const structMatch = structPhaseMatch || display.match(/(?:📅\s*)?(0?[1-9]|1[0-2])(?:[A-Za-z]{3,4})?\.([a-z])\.(\d{1,2})\.(\d{2})(?!\d)/i);
+  // 3a. Estructura moderna de títulos: 📅? MM[MES]?.c.fNN.OO(OO)? o MM[MES]?.c.OO.SS(SS)? (ej. 11.a.f41.01, 11NOV.a.f43.00, 11NOV.E.f27.2026)
+  const structPhaseMatch = display.match(/(?:📅\s*)?(0?[1-9]|1[0-2])(?:[A-Za-z]{3,4})?\.([a-z])\.(f\d{1,3})\.(\d{2}|\d{4})(?!\d)/i);
+  const structMatch = structPhaseMatch || display.match(/(?:📅\s*)?(0?[1-9]|1[0-2])(?:[A-Za-z]{3,4})?\.([a-z])\.(\d{1,2})\.(\d{2}|\d{4})(?!\d)/i);
   if (structMatch) {
     monthCode = String(parseInt(structMatch[1], 10)).padStart(2, '0');
-    orderCode = structPhaseMatch
-      ? `${structPhaseMatch[3].toLowerCase()}.${structPhaseMatch[4]}`
-      : `${structMatch[3].padStart(2, '0')}.${structMatch[4]}`;
     const strand = structMatch[2].toLowerCase();
+    const rawSuffix = structMatch[4];
+    const suffixNum = parseInt(rawSuffix, 10);
+    // En finanzas (.E. egresos / .I. ingresos), el sufijo es el año: mostrar siempre 4 dígitos (ej. .26 -> .2026, .2026 -> .2026)
+    const normalizedSuffix =
+      rawSuffix.length === 2 && (strand === 'e' || strand === 'i') && suffixNum >= 20 && suffixNum <= 39
+        ? String(2000 + suffixNum)
+        : rawSuffix;
+    orderCode = structPhaseMatch
+      ? `${structPhaseMatch[3].toLowerCase()}.${normalizedSuffix}`
+      : `${structMatch[3].padStart(2, '0')}.${normalizedSuffix}`;
     if (!area) {
       if (strand === 's') {
         const hasSoftwareSignal =
@@ -283,8 +324,8 @@ export function parseVisualParts(rawName: string, status?: string, contentSnippe
   // Retirar códigos técnicos oficiales duplicados restantes (SSEO, AAPLI, WWEBS, etc.) sin tocar "SEO" en descripción útil
   display = display.replace(/(?<![\w_.])(?:sseo|wwebs|aads|aapli|pprog|ssoft|ddise|rrede|mmaps|bbibl|ccoti|cchat|rrapi)(?![\w_.])/gi, ' ');
 
-  // 6. Extraer fase/orden (fNN / ffaseNN / 01.00) sin confundir años (2026), versiones (v2.0) ni 0./1. sueltos
-  const trailingFaseMatch = display.match(/(?<![\w_.])(?:ffase|fase)(\d{1,3}(?:\.\d{1,2})?)(?![\w.])/i);
+  // 6. Extraer fase/orden (fNN / ffaseNN / 01.00 / f27.2026) sin confundir años (2026), versiones (v2.0) ni 0./1. sueltos
+  const trailingFaseMatch = display.match(/(?<![\w_.])(?:ffase|fase)(\d{1,3}(?:\.(?:\d{1,2}|\d{4}))?)(?![\w.])/i);
   if (!orderCode && trailingFaseMatch) {
     orderCode = `f${trailingFaseMatch[1]}`;
     display = display.replace(trailingFaseMatch[0], ' ');
@@ -292,7 +333,7 @@ export function parseVisualParts(rawName: string, status?: string, contentSnippe
     display = display.replace(trailingFaseMatch[0], ' ');
   }
   if (!orderCode) {
-    const faseMatch = display.match(/(?<![\w_.])f(\d{1,3}(?:\.\d{1,2})?)(?![\w.])/i);
+    const faseMatch = display.match(/(?<![\w_.])f(\d{1,3}(?:\.(?:\d{1,2}|\d{4}))?)(?![\w.])/i);
     if (faseMatch && faseMatch.index! < 60) {
       orderCode = `f${faseMatch[1]}`;
       display = display.replace(faseMatch[0], ' ');
@@ -330,6 +371,7 @@ export function parseVisualParts(rawName: string, status?: string, contentSnippe
     workflow,
     workflowColor,
     area,
+    financeFlow: detectFinanceFlow(rawTitle),
     monthCode,
     orderCode,
     domain: domain ? normalizeFtfDomain(rawName, domain) : '',

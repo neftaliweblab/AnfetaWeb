@@ -184,7 +184,7 @@ export function SearchSidebar({
                   { label: "zClientes", tag: "clientes" },
                   { label: "zDominios", tag: "dominios" },
                   { label: "zProyectos", tag: "proyectos" },
-                  { label: "Cobrar y Pagar", tag: "cobrar" },
+                  { label: "BDzU", tag: "bdzu" },
                   { label: "zCorreos", tag: "correo" },
                 ].map((b) => (
                   <button

@@ -5,6 +5,7 @@ import { ReturnedObservations } from './ReturnedObservations';
 import { ReturnToOwnerModal } from './ReturnToOwnerModal';
 import { parseVisualParts, formatMonthBadgeLabel } from "@/lib/visualTitleParser";
 import { OrderCodeBadge } from "../OrderCodeBadge";
+import { FinanceFlowBadge } from "../FinanceFlowBadge";
 import {WorkflowStageBadge} from '../WorkflowStageBadge';
 import {dailyChecklist,checklistTotals,dailyActivityChecks} from '@/lib/dailyChecklist';
 import {ActivityContentPanel} from './ActivityContentPanel';
@@ -815,7 +816,10 @@ function ActivityCardComponent({
               </span>
             )}
 
-            {/* Badges de mes y código/fase de la actividad */}
+            {/* Badges de flujo financiero (EEGRE/IINGRE), mes y código/fase de la actividad */}
+            {visualParts.financeFlow && (
+              <FinanceFlowBadge flow={visualParts.financeFlow} variant="pill" />
+            )}
             {visualParts.monthCode && (() => {
               const monthLabel = formatMonthBadgeLabel(visualParts.monthCode);
               return (

@@ -107,7 +107,7 @@ export function calendarDisplayTitle(title: string, domain = '') {
     .replace(/\b(?:sprtuzREVISION|prtuzREVISION|rtuzREVISION|zREVISION|TERMINAD[OA]|PENDIENTE|Bloqueada_ANFETA)\b/gi, '')
     .replace(/\b(?:jjohn|nneft|nnetf|kkarl|bbria|iisai|iisaia|aandr|ggena|ssote|aacal|eemma|eedwin|eedwi|eed|edwin|ed)(?:0{2,4}|00[1-3])?\b/gi, '')
     .replace(/\b(?:aads|sseo|wwebs|mmaps|ddise|aapli|pprog|rrede|cchat|rrapi|mmapi|bblib|ccoti|coti)\b/gi, '')
-    .replace(/\b\d{1,2}(?:[A-Za-z]{3,4})?\.(?:[a-z]|\[tipo\])\.(?:f\d{1,3}|\d{1,2})\.\d{2}\b/gi,' ')
+    .replace(/\b\d{1,2}(?:[A-Za-z]{3,4})?\.(?:[a-z]|\[tipo\])\.(?:f\d{1,3}|\d{1,2})\.(?:\d{2}|\d{4})\b/gi,' ')
     .replace(/(?:🛠\uFE0F?)\s*[A-Z0-9]{3,}(?:-[A-Z0-9]{3,})*/gu,' ')
     .replace(/\(\s*(?:(?:[01pd]\.)?(?:[a-z0-9-]+\.)+[a-z0-9-]+|\.[a-z0-9._-]+)\s*\)/gi,' ')
     .replace(/(?:\b\d{2}-)?\[\d{2,4}[A-ZÁÉÍÓÚ]+\]/gi, '')

@@ -853,6 +853,8 @@ function checkSingleToken(
         has = searchable.includes("pagar") || srcName.includes("pagar");
       } else if (cleanSp === "zcobrar" || cleanSp === "cobrar") {
         has = searchable.includes("cobrar") || srcName.includes("cobrar");
+      } else if (cleanSp === "bdzu") {
+        has = searchable.includes("bdzu") || srcName.includes("bdzu") || srcName.includes("cobrar y pagar");
       } else if (
         cleanSp === "plantilla" ||
         cleanSp === "plantillas" ||

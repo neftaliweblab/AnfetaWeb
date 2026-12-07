@@ -29,7 +29,7 @@ for (const ext of ['.ts', '.tsx']) {
     );
 }
 
-const { parseVisualParts, formatAreaLabel, formatMonthBadgeLabel, formatDisplayOrderParts, resolveItemDomain } = require(root + '/src/lib/visualTitleParser.ts');
+const { parseVisualParts, formatAreaLabel, formatMonthBadgeLabel, formatDisplayOrderParts, resolveItemDomain, detectFinanceFlow } = require(root + '/src/lib/visualTitleParser.ts');
 const { buildQuickOpenSelectionSummary } = require(root + '/src/lib/quickOpenPlan.ts');
 const { resultMonth, itemMatchesMonthFilter } = require(root + '/src/lib/searchMonthOrder.ts');
 const { getOrderNumericRank } = require(root + '/src/lib/searchResultOrder.ts');
@@ -424,4 +424,73 @@ test('12) Aviso rápido para abrir 1 o varios resultados seleccionados en Notion
 
   const tableSrc = fs.readFileSync(path.join(root, 'src/components/ResultsViewHost/ResultsVirtualTable.tsx'), 'utf8');
   assert.match(tableSrc, /Abrir rápido en Notion \(1 clic\)/);
+});
+
+test('13) Códigos con año completo de 4 dígitos (11NOV.E.f27.2026) y finanzas de 2 dígitos (11NOV.E.f27.26) muestran año 2026 completo', () => {
+  const fullYearTitle =
+    'prtuzE | 💻 EEGRE -- | 🌐 0.acallimartinez.com AcalliMartinez | 📅 11NOV.E.f27.2026 2026 Pago Semana | 🛠️ [SSEMA NNOMI] | 👥 | ✅ jjo-000';
+  const parsedFull = parseVisualParts(fullYearTitle);
+  assert.equal(formatMonthBadgeLabel(parsedFull.monthCode), '11NOV');
+  assert.equal(parsedFull.orderCode, 'f27.2026');
+  assert.deepEqual(formatDisplayOrderParts(parsedFull.orderCode), { full: '27.2026', major: '27', minor: '.2026' });
+  assert.equal(parsedFull.domain, 'acallimartinez.com');
+  assert.doesNotMatch(parsedFull.title, /11NOV\.E\.f27\.2026|\.E\.f27/i);
+  assert.doesNotMatch(calendarDisplayTitle(fullYearTitle, 'acallimartinez.com'), /11NOV\.E\.f27\.2026/i);
+  assert.deepEqual(resultMonth({ name: fullYearTitle }), { year: 2026, month: 11 });
+  assert.equal(itemMatchesMonthFilter({ name: fullYearTitle }, '11NOV'), true);
+
+  // En finanzas (.E. / .I.), el año de 2 dígitos (.26) también muestra el año completo 2026
+  const shortYearEgreso =
+    'prtuzE | 💻 EEGRE -- | 🌐 0.acallimartinez.com AcalliMartinez | 📅 11NOV.E.f27.26 2026 Pago Semana | 🛠️ [SSEMA NNOMI] | 👥 | ✅ jjo-000';
+  const parsedShort = parseVisualParts(shortYearEgreso);
+  assert.equal(formatMonthBadgeLabel(parsedShort.monthCode), '11NOV');
+  assert.equal(parsedShort.orderCode, 'f27.2026');
+  assert.deepEqual(formatDisplayOrderParts(parsedShort.orderCode), { full: '27.2026', major: '27', minor: '.2026' });
+  assert.deepEqual(resultMonth({ name: shortYearEgreso }), { year: 2026, month: 11 });
+
+  const shortYearIngreso = 'prtuzI | 💻 IINGR -- | 🌐 1.cliente.com | 📅 12DIC.I.f05.26 Cobro mensual';
+  const parsedIngreso = parseVisualParts(shortYearIngreso);
+  assert.equal(formatMonthBadgeLabel(parsedIngreso.monthCode), '12DIC');
+  assert.equal(parsedIngreso.orderCode, 'f05.2026');
+  assert.deepEqual(formatDisplayOrderParts(parsedIngreso.orderCode), { full: '5.2026', major: '5', minor: '.2026' });
+  assert.deepEqual(resultMonth({ name: shortYearIngreso }), { year: 2026, month: 12 });
+
+  // Otras ramas (.a., .w., .s.) conservan subfases de 2 dígitos sin alterarlas, pero sí aceptan año explícito de 4 dígitos
+  const nonFinanceSubphase = parseVisualParts('prtuzR | 💻 AAPLI | 📅 11NOV.a.f27.26 Subfase veintiseis');
+  assert.equal(nonFinanceSubphase.orderCode, 'f27.26');
+  assert.deepEqual(resultMonth({ name: '11NOV.a.f27.26 Subfase' }), { year: 0, month: 11 });
+
+  const nonFinanceFullYear = parseVisualParts('prtuzR | 💻 AAPLI | 📅 11NOV.a.f27.2026 Entrega anual');
+  assert.equal(nonFinanceFullYear.orderCode, 'f27.2026');
+  assert.deepEqual(resultMonth({ name: '11NOV.a.f27.2026 Entrega anual' }), { year: 2026, month: 11 });
+
+  // Orden numérico consistente y finito para 4 dígitos
+  assert.equal(getOrderNumericRank({ name: fullYearTitle }), getOrderNumericRank({ name: shortYearEgreso }));
+  assert.ok(getOrderNumericRank({ name: '11NOV.E.f01.2026 Pago 1' }) < getOrderNumericRank({ name: fullYearTitle }));
+  assert.ok(getOrderNumericRank({ name: fullYearTitle }) < getOrderNumericRank({ name: '11NOV.E.f30.2026 Pago 30' }));
+  assert.ok(getOrderNumericRank({ name: '11NOV.E.f27.2026 Pago' }) < getOrderNumericRank({ name: '11NOV.E.f27.2027 Pago' }));
+
+  // Flujo financiero: EEGRE -> egreso (cruz roja), IINGRE/IINGR -> ingreso (cruz verde)
+  assert.equal(parsedFull.financeFlow, 'egreso');
+  assert.equal(parsedShort.financeFlow, 'egreso');
+  assert.equal(parsedIngreso.financeFlow, 'ingreso');
+  assert.equal(detectFinanceFlow('prtuzI | 💻 IINGRE -- | 🌐 1.cliente.com | 📅 11NOV.I.f27.26 Cobro'), 'ingreso');
+  assert.equal(detectFinanceFlow('EEGRE Pago de hosting mensual'), 'egreso');
+  assert.equal(detectFinanceFlow('IINGRE Cobro cliente'), 'ingreso');
+  assert.equal(detectFinanceFlow('IINGR Cobro cliente'), 'ingreso');
+  assert.equal(detectFinanceFlow('prtuzR | 💻 AAPLI -- | 🌐 1.anfeta.com.aplicacion | 📅 11.a.f41.01 corregir anfeta'), '');
+  assert.equal(detectFinanceFlow('Llamar para cobrar cliente'), '');
+
+  const financeBadgeSrc = fs.readFileSync(path.join(root, 'src/components/FinanceFlowBadge.tsx'), 'utf8');
+  assert.match(financeBadgeSrc, /text-red-400/);
+  assert.match(financeBadgeSrc, /text-emerald-400/);
+  const tableSrc = fs.readFileSync(path.join(root, 'src/components/ResultsViewHost/ResultsVirtualTable.tsx'), 'utf8');
+  assert.match(tableSrc, /FinanceFlowBadge/);
+
+  // Ruta visible de "Cobrar y pagar" (base 2eeabd7d-91b7-81a5-a2ee-c9a20d3d656a) se muestra como BDzU
+  const { formatNotionSourceDisplayName, NOTION_BASE_DATABASE_IDS } = require(root + '/src/lib/notionBaseCatalog.ts');
+  assert.equal(NOTION_BASE_DATABASE_IDS['2eeabd7d-91b7-815f-b649-000bfdc93a2b'], '2eeabd7d-91b7-81a5-a2ee-c9a20d3d656a');
+  assert.equal(formatNotionSourceDisplayName('Cobrar y pagar'), 'BDzU');
+  assert.equal(formatNotionSourceDisplayName('Revisiones'), 'Revisiones');
+  assert.equal(getItemGroupKey({ name: fullYearTitle, source: 'Notion', sourceName: 'Cobrar y pagar' }, 'database'), '🗃️ BDzU');
 });

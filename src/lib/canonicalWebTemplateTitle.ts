@@ -43,8 +43,8 @@ export function canonicalWebTemplateTitle(params:{selectedDate:Date;description:
   const reviewerText=source.split('|').filter(field=>field.includes('✅')).join(' ');
   const existingReviewers=scanActivityTags(reviewerText).filter(tag=>/000$/.test(tag.token.replace(/-/g,''))).map(tag=>tag.person);
   const reviewers=[...new Set([...existingReviewers,...[params.reviewerName||'',...(params.reviewerNames||[])].map(activityPerson).filter((p):p is keyof typeof ACTIVITY_TAGS=>!!p)])].map(p=>ACTIVITY_TAGS[p].active+'-000');
-  const explicitOrder=(params.orderToken||'').trim().match(/^f?(\d{1,2})\.(\d{2})$/i);
-  const sourceCode=source.match(/(?:📅\s*)?(0?[1-9]|1[0-2])(?:[A-Z]{3,4})?\.[a-z]\.f?(\d{1,2})\.(\d{2})\b/i);
+  const explicitOrder=(params.orderToken||'').trim().match(/^f?(\d{1,2})\.(\d{2}|\d{4})$/i);
+  const sourceCode=source.match(/(?:📅\s*)?(0?[1-9]|1[0-2])(?:[A-Z]{3,4})?\.[a-z]\.f?(\d{1,2})\.(\d{2}|\d{4})\b/i);
   const sourceMonth=sourceCode?.[1]||source.match(/(?:📅\s*)?(0?[1-9]|1[0-2])(?:[A-Z]{3,4})?\.[a-z]\./i)?.[1];
   const number=params.useSelectedMonth||!sourceMonth?params.selectedDate.getMonth()+1:Number(sourceMonth);
   const month=String(number).padStart(2,'0')+MONTHS[number-1];

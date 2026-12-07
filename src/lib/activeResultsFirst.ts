@@ -1,4 +1,5 @@
 import {searchDatabaseName} from './searchDatabase';
+import {formatNotionSourceDisplayName} from './notionBaseCatalog';
 import {progressiveStage,PROGRESSIVE_WORKFLOW_PRIMARY} from '@/services/progressiveWorkflow';
 import {workflowState} from '@/services/activityWorkflow';
 import {parseVisualParts, formatAreaLabel, resolveItemDomain} from '@/lib/visualTitleParser';
@@ -152,7 +153,7 @@ export function isPagoItem(item: any): boolean {
 
 export function getItemGroupKey(item: any, groupBy: string): string {
   if (!item) return "";
-  if(groupBy==='database')return '🗃️ '+(searchDatabaseName(item)||(String(item.source||'').toLowerCase()==='dropbox'?'Dropbox · sin base de Notion':'Base sin identificar'));
+  if(groupBy==='database')return '🗃️ '+(formatNotionSourceDisplayName(searchDatabaseName(item))||(String(item.source||'').toLowerCase()==='dropbox'?'Dropbox · sin base de Notion':'Base sin identificar'));
   const name = String(item.name || item.title || item.Name || "").toLowerCase();
   const parsed = parseVisualParts(item.name || item.title || item.Name || "", item.updateStatus || item.status || "", item.contentSnippet);
 

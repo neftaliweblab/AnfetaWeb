@@ -75,23 +75,29 @@ export function getPathOrderRank(row: any): number {
 }
 
 export function getOrderNumericRank(row: any): number {
+  const rankMinor = (raw?: string) => {
+    const clean = String(raw || '0');
+    const num = parseInt(clean, 10);
+    if (!Number.isFinite(num)) return 0;
+    return clean.length === 4 ? num % 100 : num;
+  };
   const order = row.orderChip || row.OrderChip;
   if (order) {
     const str = String(order).trim();
-    const fOrder = str.match(/^f(\d{1,3})(?:\.(\d{1,2}))?$/i);
+    const fOrder = str.match(/^f(\d{1,3})(?:\.(\d{1,2}|\d{4}))?$/i);
     if (fOrder) {
-      return parseInt(fOrder[1], 10) * 100 + parseInt(fOrder[2] || '0', 10);
+      return parseInt(fOrder[1], 10) * 100 + rankMinor(fOrder[2]);
     }
     const num = parseFloat(str);
     if (Number.isFinite(num)) return num;
   }
   const name = String(row.Name || row.name || '');
-  // Detección de estructura canónica moderna: 📅? MM[MES]?.c.fNN.SS o MM[MES]?.c.OO.SS -> orden numérico
-  const phaseMatch = name.match(/(?:📅\s*)?\d{1,2}(?:[A-Za-z]{3,4})?\.[a-z]\.f(\d{1,3})\.(\d{2})(?!\d)/i);
+  // Detección de estructura canónica moderna: 📅? MM[MES]?.c.fNN.SS(SS)? o MM[MES]?.c.OO.SS(SS)? -> orden numérico
+  const phaseMatch = name.match(/(?:📅\s*)?\d{1,2}(?:[A-Za-z]{3,4})?\.[a-z]\.f(\d{1,3})\.(\d{2}|\d{4})(?!\d)/i);
   if (phaseMatch) {
-    return parseInt(phaseMatch[1], 10) * 100 + parseInt(phaseMatch[2], 10);
+    return parseInt(phaseMatch[1], 10) * 100 + rankMinor(phaseMatch[2]);
   }
-  const structMatch = name.match(/(?:📅\s*)?\d{1,2}(?:[A-Za-z]{3,4})?\.[a-z]\.(\d{1,2})\.(\d{2})(?!\d)/i);
+  const structMatch = name.match(/(?:📅\s*)?\d{1,2}(?:[A-Za-z]{3,4})?\.[a-z]\.(\d{1,2})\.(\d{2}|\d{4})(?!\d)/i);
   if (structMatch) {
     const num = parseFloat(`${parseInt(structMatch[1], 10)}.${structMatch[2]}`);
     if (Number.isFinite(num)) return num;

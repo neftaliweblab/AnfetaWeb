@@ -21,7 +21,7 @@ export const DEFAULT_NOTION_BASES: NotionBaseLinkEntry[] = [
   { id: 'Revisiones', databaseId: '2eeabd7d91b781348ed5c537ec14962e', name: 'Revisiones', url: 'https://www.notion.so/2eeabd7d91b781348ed5c537ec14962e' },
   { id: 'Clientes', databaseId: '2f0abd7d91b781a0993ed4d3129ea46f', name: 'Clientes', url: 'https://www.notion.so/2f0abd7d91b781a0993ed4d3129ea46f' },
   { id: 'Dominios', databaseId: '2f0abd7d91b781948d43d2627adf2212', name: 'Dominios', url: 'https://www.notion.so/2f0abd7d91b781948d43d2627adf2212' },
-  { id: 'Cobrar y pagar', databaseId: '2eeabd7d91b781a5a2eec9a20d3d656a', name: 'Ingresos/Egresos', url: 'https://www.notion.so/2eeabd7d91b781a5a2eec9a20d3d656a' },
+  { id: 'Cobrar y pagar', databaseId: '2eeabd7d91b781a5a2eec9a20d3d656a', name: 'BDzU', url: 'https://app.notion.com/p/2eeabd7d91b781a5a2eec9a20d3d656a?v=35eabd7d91b78020b75c000c223787ee' },
   { id: 'Programas y proyectos', databaseId: '3cdabd7d91b7835caf8781ca85181639', name: 'Proyectos', url: 'https://www.notion.so/3cdabd7d91b7835caf8781ca85181639' },
   { id: 'Correos Contraseñas', databaseId: '2f1abd7d91b781f5bd6ef2b1ecad4838', name: 'Correos', url: 'https://www.notion.so/2f1abd7d91b781f5bd6ef2b1ecad4838' },
 ];

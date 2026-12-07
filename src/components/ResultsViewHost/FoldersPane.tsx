@@ -33,7 +33,7 @@ const DEFAULT_TREE: FolderNode[] = [
     children: [
       { id: "revisiones", name: "Revisiones Actividades", type: "notion" },
       { id: "proyectos", name: "Proyectos Activos", type: "notion" },
-      { id: "cobrar", name: "Cobrar y Pagar", type: "notion" },
+      { id: "cobrar", name: "BDzU", type: "notion" },
     ],
   },
 ];

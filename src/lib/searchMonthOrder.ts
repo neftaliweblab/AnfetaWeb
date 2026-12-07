@@ -3,8 +3,14 @@ export function resultMonth(item:any){
   const title=String(item?.name||item?.title||item?.Name||'');
   const dated=title.match(/(?<!\d)(\d{4}|\d{2})-\[(0[1-9]|1[0-2])([A-Z]{3,4})\]/i);
   if(dated)return {year:dated[1].length===2?2000+Number(dated[1]):Number(dated[1]),month:Number(dated[2])};
-  const struct=title.match(/(?:📅\s*)?(0?[1-9]|1[0-2])(?:[A-Za-z]{3,4})?\.[a-z]\.(?:f\d{1,3}|\d{1,2})\.\d{2}(?!\d)/i);
-  if(struct)return {year:0,month:Number(struct[1])};
+  const struct=title.match(/(?:📅\s*)?(0?[1-9]|1[0-2])(?:[A-Za-z]{3,4})?\.([a-z])\.(?:f\d{1,3}|\d{1,2})\.(\d{2}|\d{4})(?!\d)/i);
+  if(struct){
+    const strand=struct[2].toLowerCase();
+    const suffix=struct[3];
+    const suffixNum=Number(suffix);
+    const year=suffix.length===4?suffixNum:((strand==='e'||strand==='i')&&suffixNum>=20&&suffixNum<=39?2000+suffixNum:0);
+    return {year,month:Number(struct[1])};
+  }
   const code=String(item?.monthChip||'')||title.match(/(?:^|[^a-z0-9])((?:0[1-9]|1[0-2])(?:ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEPT?|OCT|NOVI?|DIC))(?=$|[^a-z0-9])/i)?.[1]||'';
   const upper=code.toUpperCase();
   const normalized=upper.replace(/^(\d{2})([A-Z]{3})[A-Z]*$/,'$1$2');

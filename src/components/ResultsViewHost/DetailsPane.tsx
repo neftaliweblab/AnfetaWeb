@@ -10,6 +10,7 @@ import {getUnverifiedPageReason} from '@/lib/deletedPages';
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { parseVisualParts } from "@/lib/visualTitleParser";
+import { formatNotionSourceDisplayName } from "@/lib/notionBaseCatalog";
 import {
   Copy,
   Play,
@@ -542,7 +543,7 @@ function DetailsPaneComponent({
               <div className="flex justify-between py-0.5 border-b border-[#1E2836]/60">
                 <span className="text-[#64748B]">Base:</span>
                 <span className="text-[#CBD5E1]">
-                  {item.sourceName || item.externalSourceName || "Notion"}
+                  {formatNotionSourceDisplayName(item.sourceName || item.externalSourceName) || "Notion"}
                 </span>
               </div>
               <div className="flex justify-between py-0.5 border-b border-[#1E2836]/60">
