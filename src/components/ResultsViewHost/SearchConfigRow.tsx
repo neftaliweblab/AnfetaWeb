@@ -506,7 +506,7 @@ function SearchConfigRowComponent({
                 ? "bg-amber-950/80 text-amber-200 border-amber-600 shadow-sm"
                 : "bg-[#141B26] text-slate-300 hover:text-white border-[#24344A] hover:bg-[#1A2536]"
             }`}
-            title="Alternar filtro: Mostrar todas -> Ocultar solo finalizadas (z / FIN) -> Ocultar todas las concluidas (TER + FIN)"
+            title="Alternar filtro: Mostrando todas -> Ocultando solo finalizadas (z / FIN) -> Ocultando todas las terminadas y FIN (TER + FIN)"
           >
             <span>
               {hideTerminatedMode === "all" || (!hideTerminatedMode && hideTerminated)
@@ -517,10 +517,10 @@ function SearchConfigRowComponent({
             </span>
             <span>
               {hideTerminatedMode === "all" || (!hideTerminatedMode && hideTerminated)
-                ? "Ocultar todas (TER+FIN)"
+                ? "Ocultando todas (TER+FIN)"
                 : hideTerminatedMode === "finished"
-                ? "Ocultar finalizadas (z)"
-                : "Mostrar todas"}
+                ? "Ocultando finalizadas (z)"
+                : "Mostrando todas"}
             </span>
           </button>
         )}
