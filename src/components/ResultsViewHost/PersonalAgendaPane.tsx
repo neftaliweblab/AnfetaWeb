@@ -35,6 +35,7 @@ const SHORT_COLLABORATORS = [
   { short: 'IS', name: 'Isaias' },
   { short: 'SO', name: 'Sotelo' },
   { short: 'ED', name: 'Edwin' },
+  { short: 'OS', name: 'Oscar' },
   { short: 'BR', name: 'Brian' },
   { short: 'AC', name: 'Acalli' },
 ] as const;

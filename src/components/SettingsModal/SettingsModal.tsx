@@ -90,6 +90,7 @@ const USERS_LIST = [
 
   { tag: "aacal", name: "Acalli", role: "Gestión & Contenido" },
   { tag: "eedwin", name: "Edwin", role: "Integrante del equipo" },
+  { tag: "oosca", name: "Oscar", role: "Integrante del equipo" },
 
 ];
 

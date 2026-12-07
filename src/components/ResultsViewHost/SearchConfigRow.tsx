@@ -210,6 +210,7 @@ function SearchConfigRowComponent({
   const colsRef = useRef<HTMLDivElement>(null);
 
   const TEAM_USERS = [
+    { code: "oosca", name: "Oscar" },
     { code: "eedwin", name: "Edwin" },
     { code: "nneft", name: "Neftali" },
     { code: "jjohn", name: "John" },

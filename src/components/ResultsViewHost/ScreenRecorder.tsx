@@ -54,6 +54,7 @@ export const TEAM_MEMBERS: ActivityPerson[] = [
   'Genaro',
   'Karla',
   'Edwin',
+  'Oscar',
   'Acalli',
   'Isaias',
   'Brian',

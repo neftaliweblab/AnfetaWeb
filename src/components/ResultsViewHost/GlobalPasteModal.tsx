@@ -52,7 +52,7 @@ const EMPTY: GlobalPasteImagePayload[] = [];
 const reviewers = [
  {name:'Usar opción predeterminada',tag:'',person:''},
  {name:'🚨 John urgente',tag:'john0000',person:'John'},
- ...Object.entries(ACTIVITY_TAGS).map(([name,value])=>({name:'👤 '+name+' · '+value.active+'11',tag:name==='Edwin'?'eed11':value.review,person:name}))
+ ...Object.entries(ACTIVITY_TAGS).map(([name,value])=>({name:'👤 '+name+' · '+value.active+'11',tag:name==='Edwin'?'eed11':name==='Oscar'?'oos11':value.review,person:name}))
 ];
 
 const PRIORITIES: { value: ActivityPriority; label: string; shortLabel: string }[] = [

@@ -271,6 +271,7 @@ const TEAM_MEMBERS = [
   "Sotelo",
   "Acalli",
   "Edwin",
+  "Oscar",
 ];
 
 interface WhatsappDirectoryModalProps {

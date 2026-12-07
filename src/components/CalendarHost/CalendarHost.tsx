@@ -124,6 +124,7 @@ interface CalendarHostProps {
 }
 
 const DEFAULT_COLLABORATORS = [
+  "Oscar",
   "Edwin",
   "John",
   "Karla",

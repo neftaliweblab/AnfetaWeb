@@ -1100,6 +1100,7 @@ async function GETLive(req: NextRequest, previous?:any, bootstrap=false, verifie
         { code: "aacal", name: "Acalli", email: "aacal@pprin.com" },
         { code: "aandr", name: "Andrade", email: "aandr@pprin.com" },
         { code: "eedwin", name: "Edwin", email: "eedwi@practicante.com" },
+        { code: "oosca", name: "Oscar", email: "oosca@practicante.com" },
       ];
 
       const usersMap = new Map<string, { code: string; name: string; email?: string; avatarUrl?: string }>();
@@ -1520,7 +1521,7 @@ async function GETLive(req: NextRequest, previous?:any, bootstrap=false, verifie
           removedIds.push(page.id);
           continue;
         }
-        if (/^\s*\d{4}-\d{2}-\d{2}[ T]\d{2}[:\-]\d{2}\s+(?:jjohn|kkarl|iisai|iisaia|eedua|aacal|aandr|eemma|bbria|ggena|nneft|__all__)(?:\s|$)/i.test(live.title)) {
+        if (/^\s*\d{4}-\d{2}-\d{2}[ T]\d{2}[:\-]\d{2}\s+(?:jjohn|kkarl|iisai|iisaia|eedua|aacal|aandr|eemma|bbria|ggena|nneft|eedwin|oosca|__all__)(?:\s|$)/i.test(live.title)) {
           continue;
         }
         const old = cachedById.get(cid);
@@ -1609,7 +1610,7 @@ async function GETLive(req: NextRequest, previous?:any, bootstrap=false, verifie
             const batch = await Promise.all(pages.slice(offset,offset+3).map(async (page,batchIndex) => {
               const live = extractNotionPageData(page);
               if (live.id) liveNotionOverrides.set(live.id, live);
-              if (!live.dateStart || (type === 'calendar-project' && calendarDomain(live.title,live.domain) !== (searchParams.get('domain') || '').replace(/^www\./,'')) || /^\s*\d{4}-\d{2}-\d{2}[ T]\d{2}[:\-]\d{2}\s+(?:jjohn|kkarl|iisai|iisaia|eedua|aacal|aandr|eemma|bbria|ggena|nneft|__all__)(?:\s|$)/i.test(live.title)) return null;
+              if (!live.dateStart || (type === 'calendar-project' && calendarDomain(live.title,live.domain) !== (searchParams.get('domain') || '').replace(/^www\./,'')) || /^\s*\d{4}-\d{2}-\d{2}[ T]\d{2}[:\-]\d{2}\s+(?:jjohn|kkarl|iisai|iisaia|eedua|aacal|aandr|eemma|bbria|ggena|nneft|eedwin|oosca|__all__)(?:\s|$)/i.test(live.title)) return null;
               const old = byId.get(live.id);
               const state = workflowState(live.status, live.title);
               // A restricted nested/synced block must not hide every calendar page.

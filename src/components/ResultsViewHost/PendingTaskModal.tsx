@@ -18,6 +18,7 @@ const COLLABORATORS = [
   { id: "", label: "Sin asignar (Para mí / Personal)" },
   { id: "John", label: "John" },
   { id: "Edwin", label: "Edwin" },
+  { id: "Oscar", label: "Oscar" },
   { id: "Karla", label: "Karla" },
   { id: "Brian", label: "Brian" },
   { id: "Genaro", label: "Genaro" },

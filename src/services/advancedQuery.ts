@@ -915,6 +915,8 @@ function checkSingleToken(
         has = searchable.includes("andrade") || searchable.includes("aandr");
       } else if (cleanSp === "edwin" || cleanSp === "eedwin" || cleanSp === "eedwi" || cleanSp === "edwi" || cleanSp === "eed" || cleanSp === "ed") {
         has = searchable.includes("edwin") || searchable.includes("eedwin") || searchable.includes("eedwi") || searchable.includes("edwi") || searchable.includes("eed11") || searchable.includes("eed00") || searchable.includes("eed22") || searchable.includes("eed33") || searchable.includes("eed000") || searchable.includes("ed11") || searchable.includes("ed00") || searchable.includes("ed22") || searchable.includes("ed33") || searchable.includes("ed000");
+      } else if (cleanSp === "oscar" || cleanSp === "ooscar" || cleanSp === "oosca" || cleanSp === "osca" || cleanSp === "oos") {
+        has = searchable.includes("oscar") || searchable.includes("ooscar") || searchable.includes("oosca") || searchable.includes("osca") || searchable.includes("oos11") || searchable.includes("oos00") || searchable.includes("oos22") || searchable.includes("oos33") || searchable.includes("oos000") || searchable.includes("os11") || searchable.includes("os00") || searchable.includes("os22") || searchable.includes("os33") || searchable.includes("os000");
       } else if (cleanSp === "eemma" || cleanSp === "eedua" || cleanSp === "emmanuel" || cleanSp === "eduardo") {
         has = searchable.includes("emmanuel") || searchable.includes("eduardo") || searchable.includes("eemma") || searchable.includes("eedua");
       }

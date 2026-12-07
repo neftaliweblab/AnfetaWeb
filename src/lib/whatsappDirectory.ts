@@ -397,6 +397,7 @@ const EXTRA_RAPIDOS_TOKENS: Record<string, string[]> = {
   Sotelo: ["sotelo", "ssote", "eduardo", "rreedua", "eedua"],
   Acalli: ["acalli", "aacal"],
   Edwin: ["edwin", "eedwi"],
+  Oscar: ["oscar", "oosca"],
 };
 
 function getPersonMatchTokens(person: string): string[] {

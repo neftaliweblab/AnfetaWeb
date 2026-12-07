@@ -119,6 +119,11 @@ test('§3: Consulta personal automática genera únicamente códigos canónicos 
   assert.equal(edwinQuery, 'eed00 OR eed11 OR eed22 OR eed33 OR eed000');
   assert.equal(extractPersonFromWorkQuery(edwinQuery), 'Edwin');
 
+  const oscarQuery = buildPersonWorkQuery('Oscar');
+  assert.equal(oscarQuery, 'oos00 OR oos11 OR oos22 OR oos33 OR oos000');
+  assert.equal(extractPersonFromWorkQuery(oscarQuery), 'Oscar');
+  assert.equal(passiveReviewerTag('Oscar'), 'oos-000');
+
   // Variantes vigentes con guion normalizadas correctamente sin confundir jjo-000 pasivo vs jjo000 activo
   const scan = scanActivityTags('👥 #nne-11 ✅ jjo-000');
   assert.ok(scan.some((t) => t.person === 'Neftali' && t.role === 'template'));

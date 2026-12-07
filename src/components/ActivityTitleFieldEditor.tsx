@@ -18,6 +18,7 @@ export const COLLABORATOR_TAGS: Record<
 > = {
   Neftali: { label: 'Neftali', active: 'nne11', templateRegex: /#?nn-e\d{2}\b/gi, activeRegex: /#?nne\d{2}\b/gi },
   Edwin: { label: 'Edwin', active: 'eed11', templateRegex: /#?ee-d\d{2}\b/gi, activeRegex: /#?eed\d{2}\b/gi },
+  Oscar: { label: 'Oscar', active: 'oos11', templateRegex: /#?oo-s\d{2}\b/gi, activeRegex: /#?oos\d{2}\b/gi },
   John: { label: 'John', active: 'jjo11', templateRegex: /#?jj-o\d{2}\b/gi, activeRegex: /#?jjo\d{2}\b/gi },
   Karla: { label: 'Karla', active: 'kka11', templateRegex: /#?kk-a\d{2}\b/gi, activeRegex: /#?kka\d{2}\b/gi },
   Genaro: { label: 'Genaro', active: 'gge11', templateRegex: /#?gg-e\d{2}\b/gi, activeRegex: /#?gge\d{2}\b/gi },
@@ -84,7 +85,7 @@ export function parseActivityTitleParts(rawTitle: string): ParsedActivityTitle {
   // 5. Extract Tags / Suffixes
   let tags = '';
   const tagMatches = remaining.match(
-    /(?:#[a-z0-9_\-]+|\b(?:jjohn|nneft|nnetf|kkarl|bbria|iisai|aandr|ggena|ssote|aacal|eemma|eedwin|edwin)(?:\d+)?\b)/gi
+    /(?:#[a-z0-9_\-]+|\b(?:jjohn|nneft|nnetf|kkarl|bbria|iisai|aandr|ggena|ssote|aacal|eemma|eedwin|edwin|oosca|ooscar|oscar)(?:\d+)?\b)/gi
   );
   if (tagMatches) {
     tags = tagMatches.join(' ');

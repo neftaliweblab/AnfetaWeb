@@ -437,6 +437,7 @@ export function CalendarTopControls({
               { short: "I", name: "Isaias" },
               { short: "S", name: "Sotelo" },
               { short: "E", name: "Edwin" },
+              { short: "O", name: "Oscar" },
               { short: "B", name: "Brian" },
               { short: "Ac", name: "Acalli" },
             ].map(({ short, name }) => {

@@ -10,12 +10,14 @@ export const PERSON_ALIASES: Record<string, string[]> = {
   Sotelo: ["ssote", "sote", "eedua", "edua", "sotelo"],
   Acalli: ["aacal", "acal", "acalli", "acali"],
   Edwin: ["eedwin", "edwin", "eedwi", "edwi", "eed", "ed"],
+  Oscar: ["oosca", "ooscar", "osca", "oscar", "oos"],
 };
 
 export const PERSON_METADATA: Record<
   string,
   { color: string; avatar: string; role?: string; notionUrl?: string }
 > = {
+  Oscar:{color:"#818CF8",avatar:"OS",role:"Integrante del equipo"},
   Edwin:{color:"#22D3EE",avatar:"ED",role:"Integrante del equipo"},
   John: { color: "#38BDF8", avatar: "JO", role: "Supervisor / Dirección", notionUrl: "https://app.notion.com/p/36eabd7d91b780f2841bcd50f8a2b4ac?source=copy_link" },
   Karla: { color: "#F472B6", avatar: "KA", role: "Diseño & Web", notionUrl: "https://app.notion.com/p/36eabd7d91b7800facbcd6cf9514277c?source=copy_link" },
@@ -51,6 +53,7 @@ export function normalizePerson(input: string | null | undefined): string {
   }
 
   if (/^(?:eedwi|edwin)/.test(clean)) return "Edwin";
+  if (/^(?:oosca|oscar)/.test(clean)) return "Oscar";
 
   return input.trim();
 }

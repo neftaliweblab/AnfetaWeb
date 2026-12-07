@@ -13,6 +13,7 @@ export const ACTIVITY_TAGS = {
   Brian:{active:'bbr',reference:'br',review:'bbria',aliases:['bbria','bria','brian'],passive:'bria'},
   Sotelo:{active:'sso',reference:'so',review:'ssote',aliases:['ssote','sote','eedua','edua','sotelo'],passive:'sote'},
   Edwin:{active:'eed',reference:'ed',review:'eed000',aliases:['eedwin','edwin','eedwi','edwi'],passive:'ed'},
+  Oscar:{active:'oos',reference:'os',review:'oos000',aliases:['oosca','ooscar','osca','oscar'],passive:'osca'},
 } as const;
 export type ActivityPerson=keyof typeof ACTIVITY_TAGS;
 export type ActivityPriority='00'|'11'|'22'|'33';

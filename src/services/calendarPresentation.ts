@@ -45,6 +45,7 @@ const PERSON_SYNTHETIC_DOMAINS = new Set([
   'acalli', 'aacal',
   'sotelo', 'ssote',
   'edwin', 'eedwin', 'eedwi',
+  'oscar', 'ooscar', 'oosca',
   'eduardo', 'eedua',
   'emmanuel', 'eemma',
   'isaac', 'iisac',
@@ -105,7 +106,7 @@ export function calendarDisplayTitle(title: string, domain = '') {
   title = stripTitlePlaceholders(visibleTitle);
   let text = stripActivityTags(PROGRESSIVE_WORKFLOW_PRIMARY?stripProgressiveStage(title):title).replace(/\[COPIA REVISIÓN\]\s*/gi, '')
     .replace(/\b(?:sprtuzREVISION|prtuzREVISION|rtuzREVISION|zREVISION|TERMINAD[OA]|PENDIENTE|Bloqueada_ANFETA)\b/gi, '')
-    .replace(/\b(?:jjohn|nneft|nnetf|kkarl|bbria|iisai|iisaia|aandr|ggena|ssote|aacal|eemma|eedwin|eedwi|eed|edwin|ed)(?:0{2,4}|00[1-3])?\b/gi, '')
+    .replace(/\b(?:jjohn|nneft|nnetf|kkarl|bbria|iisai|iisaia|aandr|ggena|ssote|aacal|eemma|eedwin|eedwi|eed|edwin|ed|ooscar|oosca|oscar|oos)(?:0{2,4}|00[1-3])?\b/gi, '')
     .replace(/\b(?:aads|sseo|wwebs|mmaps|ddise|aapli|pprog|rrede|cchat|rrapi|mmapi|bblib|ccoti|coti|eegre?s?|iingre?s?)\b/gi, '')
     .replace(/\b\d{1,2}(?:[A-Za-z]{3,4})?\.(?:[a-z]|\[tipo\])\.(?:f\d{1,3}|\d{1,2})\.(?:\d{2}|\d{4})\b/gi,' ')
     .replace(/(?:🛠\uFE0F?)\s*[A-Z0-9]{3,}(?:-[A-Z0-9]{3,})*/gu,' ')

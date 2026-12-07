@@ -26,7 +26,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 
-const people = ['John', 'Neftali', 'Karla', 'Brian', 'Isaias', 'Andrade', 'Genaro', 'Sotelo', 'Acalli', 'Edwin'];
+const people = ['John', 'Neftali', 'Karla', 'Brian', 'Isaias', 'Andrade', 'Genaro', 'Sotelo', 'Acalli', 'Edwin', 'Oscar'];
 
 const DEFAULT_DOMAINS = [
   'anfeta.com',
