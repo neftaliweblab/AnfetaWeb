@@ -519,12 +519,12 @@ function DetailsPaneComponent({
             </div>
           </div>
         )}
-        {/* Título y Ruta (DetailsTitle y DetailsDisplayPath) */}
-        <div className="space-y-1">
-          <h2 className="text-[12px] font-semibold text-[#F1F5F9] leading-snug break-words">
-            {highlightMultiSearch(parsed.title, searchQuery)}
+        {/* Título completo y Ruta (DetailsTitle y DetailsDisplayPath) */}
+        <div className="space-y-1.5">
+          <h2 className="text-[12px] font-semibold text-[#F1F5F9] leading-snug break-words select-text">
+            {highlightMultiSearch(formatNotionDisplayPathText(parsed.rawTitle || item.name || parsed.title), searchQuery)}
           </h2>
-          <p className="text-[10.5px] text-[#94A3B8] opacity-75 break-all font-mono">
+          <p className="text-[10.5px] text-[#94A3B8] opacity-75 break-all font-mono select-text">
             {highlightMultiSearch(displayLocation, searchQuery)}
           </p>
         </div>

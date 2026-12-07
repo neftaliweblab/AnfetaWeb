@@ -245,6 +245,7 @@ function ResultsVirtualTableComponent({
   const [zoomBadge, setZoomBadge] = useState<string | null>(null);
   const zoomBadgeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const [expandedRowIds, setExpandedRowIds] = useState<Set<string>>(() => new Set());
+  const [copiedFullTitleId, setCopiedFullTitleId] = useState<string | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const visibleExpandedCount=items.filter(item=>expandedRowIds.has(item.id)).length;
   const allVisibleExpanded=items.length>0&&visibleExpandedCount===items.length;
@@ -1115,6 +1116,38 @@ function ResultsVirtualTableComponent({
         </div>
       </div>
 
+      {(isSelected || isExpanded) && (() => {
+        const fullTitleText = formatNotionDisplayPathText(parsed.rawTitle || item.name || "");
+        if (!fullTitleText) return null;
+        return (
+          <div
+            data-selected-full-title="true"
+            className="w-full bg-[#0C1726]/95 border-t border-cyan-800/50 px-3 sm:px-6 py-1.5 select-text flex items-start justify-between gap-2"
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            <span
+              style={{ fontSize: `${Math.max(11, 11.5 * scale).toFixed(1)}px` }}
+              className="font-mono text-[#E2E8F0] leading-snug break-words min-w-0 flex-1"
+            >
+              {highlightMatch(fullTitleText)}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(fullTitleText).catch(() => {});
+                setCopiedFullTitleId(item.id);
+                setTimeout(() => setCopiedFullTitleId((cur) => (cur === item.id ? null : cur)), 1500);
+              }}
+              className="shrink-0 rounded border border-slate-700/80 bg-[#142030] hover:border-cyan-400/70 hover:text-cyan-200 px-1.5 py-0.5 text-[10px] text-slate-300 cursor-pointer transition-colors"
+              title="Copiar nombre completo"
+            >
+              {copiedFullTitleId === item.id ? "✓ Copiado" : "Copiar"}
+            </button>
+          </div>
+        );
+      })()}
+
       {isExpanded && (
         <div
           className="w-full bg-[#080D15] border-t border-b border-[#1E293B] px-3 sm:px-6 py-3.5 shadow-2xl select-text transition-all"
@@ -1510,6 +1543,19 @@ function ResultsVirtualTableComponent({
         >
           {highlightMatch(parsed.title)}
         </div>
+        {(isSelected || isExpanded) && (() => {
+          const fullTitleText = formatNotionDisplayPathText(parsed.rawTitle || item.name || "");
+          if (!fullTitleText) return null;
+          return (
+            <div
+              data-selected-full-title="true"
+              onClick={(e) => e.stopPropagation()}
+              className="mb-2 rounded border border-cyan-800/50 bg-[#0C1726]/90 px-2 py-1 font-mono text-[10.5px] leading-snug text-[#E2E8F0] break-words select-text"
+            >
+              {highlightMatch(fullTitleText)}
+            </div>
+          );
+        })()}
 
         <div
           style={{ fontSize: `${(11 * scale).toFixed(1)}px` }}
