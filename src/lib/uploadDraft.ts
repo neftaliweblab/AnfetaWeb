@@ -14,7 +14,7 @@ export function getUploadDraftStatus(draft: UploadDraft | null): DraftStatus {
   if (!draft) return 'none';
   const receipts = Array.isArray(draft.receipts) ? draft.receipts : [];
   const files = Array.isArray(draft.plan?.files) ? draft.plan.files : [];
-  const hasCloudActivity = files.some((f: any) => f?.cloudReceipt || f?.cloudCursor);
+  const hasCloudActivity = files.some((f: any) => f?.cloudReceipt || f?.cloudCursor || f?.notionUploadId);
   const confirmedCount = receipts.filter(r => r && (r.kind === 'dropbox' || r.kind === 'notion' || r.pageId || r.path)).length;
   const mode = draft.plan?.mode || 'both';
   const plannedNotion = mode === 'notion' || mode === 'both';
@@ -76,6 +76,8 @@ export function summarizeDraftProgress(draft: UploadDraft | null): {
   for (const f of files) {
     if (f?.cloudReceipt && !confirmedItems.some(c => c.includes(f.filename))) {
       confirmedItems.push(`Dropbox: ${f.filename} (fragmentos completados)`);
+    } else if (f?.notionUploadId && !confirmedItems.some(c => c.includes(f.filename))) {
+      confirmedItems.push(`Notion: ${f.filename} (archivo subido directo)`);
     } else if (!f?.cloudReceipt && (mode === 'both' || mode === 'dropbox')) {
       pendingItems.push(`Subir a Dropbox: ${f.filename || 'Archivo'}`);
     }

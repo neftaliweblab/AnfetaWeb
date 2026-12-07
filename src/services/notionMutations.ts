@@ -688,7 +688,21 @@ async function createActivityUnlocked(settings: Settings, actor: string, payload
 
 export async function notionFileBlocks(settings:Settings,files:any[]){
   const children:any[]=[];
+  const uuidRe = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
   for (const file of files) {
+    const contentType=String(file.contentType || /^data:([^;]+);/.exec(file.dataUrl || '')?.[1] || 'application/octet-stream').split(';')[0].trim();
+    // WebM screen recordings can upload successfully while Notion cannot play them.
+    // Preserve the original as a downloadable file rather than a broken video player.
+    const webm=contentType==='video/webm'||/\.webm$/i.test(file.filename || '');
+    const type=contentType.startsWith('image/')?'image':contentType.startsWith('video/')&&!webm?'video':'file';
+
+    if (file.notionUploadId && typeof file.notionUploadId === 'string') {
+      const uploadId = file.notionUploadId.trim();
+      if (!uuidRe.test(uploadId)) throw new Error('El identificador de archivo subido a Notion no es válido.');
+      children.push({ object: 'block', type, [type]: { type: 'file_upload', file_upload: { id: uploadId } } });
+      continue;
+    }
+
     if (!file.filename || !file.base64) throw new Error('Cada adjunto de Notion debe tener nombre y contenido.');
     let cleanBase64 = String(file.base64 || '');
     const marker = ';base64,';
@@ -700,16 +714,11 @@ export async function notionFileBlocks(settings:Settings,files:any[]){
     }
     const fileBytes = Buffer.from(cleanBase64, 'base64');
     if (fileBytes.length === 0 || fileBytes.length > 20 * 1024 * 1024) throw new Error('Cada adjunto de Notion debe tener contenido válido y pesar como máximo 20 MB.');
-    const contentType=String(file.contentType || /^data:([^;]+);/.exec(file.dataUrl || '')?.[1] || 'application/octet-stream').split(';')[0].trim();
     if (contentType.startsWith('video/') && (cleanBase64 === 'opus;base64' || cleanBase64 === 'video/webm' || cleanBase64.includes(';base64') || cleanBase64.startsWith('codecs='))) throw new Error('El archivo de video contiene una cabecera inválida o datos dañados.');
     const upload = await notionRequest(settings, 'file_uploads', 'POST', { mode: 'single_part', filename: file.filename, content_type: contentType });
     const form = new FormData(); form.append('file', new Blob([fileBytes], { type: contentType }), file.filename);
     const res = await fetch(`https://api.notion.com/v1/file_uploads/${upload.id}/send`, { method: 'POST', headers: { Authorization: `Bearer ${settings.notionToken.trim()}`, 'Notion-Version': '2022-06-28' }, body: form, signal: AbortSignal.timeout(60000) });
     if (!res.ok) throw new Error('Notion rechazó el archivo adjunto.');
-    // WebM screen recordings can upload successfully while Notion cannot play them.
-    // Preserve the original as a downloadable file rather than a broken video player.
-    const webm=contentType==='video/webm'||/\.webm$/i.test(file.filename);
-    const type=contentType.startsWith('image/')?'image':contentType.startsWith('video/')&&!webm?'video':'file';
     children.push({ object: 'block', type, [type]: { type: 'file_upload', file_upload: { id: upload.id } } });
   }
   return children;

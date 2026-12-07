@@ -36,6 +36,8 @@ import { dailyChecklist, shiftMexicoDay } from '@/lib/dailyChecklist';
 import {snapshotNeedsRefresh} from '@/lib/snapshotFreshness';
 import {BoundedCache} from '@/lib/boundedCache';
 import {browserDropboxUpload,verifiedDropboxReceipt} from '@/services/dropboxBrowserUpload';
+import {verifyNotionUploadReceipt} from '@/services/notionDirectUploadServer';
+import {NOTION_DIRECT_UPLOAD_MAX_BYTES} from '@/lib/notionDirectUpload';
 import {activityQuickEntry} from '@/services/activityQuickEntry';
 import {updateChecklistBlocksPlannedDate} from '@/services/notionBlockEditor';
 import {financeDateField,financeStatus} from '@/services/financeRules';
@@ -2252,7 +2254,23 @@ async function POSTLive(req: NextRequest) {
     }
     if(action==='unified-upload'){
       const input=payload,mode=input.mode;assertDocumentationMode(input);if(documentationKind(input.quickType)&&!input.targetPageId){if(input.quickRevision)throw Error('La documentación debe tener una base de Notion específica, sin usar Revisiones.');await validateNotionCreationTarget({...getSettings(),notionToken:resolveNotionToken(req)},{documentationKind:documentationKind(input.quickType),databaseId:input.databaseId,dataSourceId:input.dataSourceId});}if(!['both','dropbox','notion'].includes(mode))return NextResponse.json({error:'Destino inválido.'},{status:400});
-      const files=Array.isArray(input.files)?input.files:[];if(files.length>20||files.some((f:any)=>!f||typeof f.filename!=='string'||!f.filename||(!f.cloudReceipt&&(typeof f.base64!=='string'||!f.base64||Buffer.byteLength(f.base64,'base64')>20*1024*1024))))return NextResponse.json({error:'Selecciona hasta 20 archivos de máximo 20 MB.'},{status:400});
+      const files=Array.isArray(input.files)?input.files:[];
+      const notionUuidRe=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+      const hasInvalidFile=files.some((f:any)=>{
+        if(!f||typeof f.filename!=='string'||!f.filename)return true;
+        if(f.cloudReceipt)return false;
+        if(typeof f.notionUploadId==='string'&&notionUuidRe.test(f.notionUploadId.trim())){
+          if(typeof f.sizeBytes==='number'&&f.sizeBytes>NOTION_DIRECT_UPLOAD_MAX_BYTES)return true;
+          return false;
+        }
+        return typeof f.base64!=='string'||!f.base64||Buffer.byteLength(f.base64,'base64')>20*1024*1024;
+      });
+      if(files.length>20||hasInvalidFile)return NextResponse.json({error:'Selecciona hasta 20 archivos válidos (máximo 128 MB por archivo en subida directa a Notion).'},{status:400});
+      for(const f of files){
+        if(f.notionUploadId&&f.notionReceipt){
+          verifyNotionUploadReceipt(f.notionReceipt,{actor,fileUploadId:f.notionUploadId});
+        }
+      }
       if(mode!=='notion'&&!input.customFolder)drxFolder(input.domain,input.root,input.category);if(!files.length&&!String(input.body||'').trim())throw new Error('Agrega archivos o contenido.');
       if(!/^[a-f0-9-]{36}$/i.test(input.uploadId||''))return NextResponse.json({error:'Actualiza la web para guardar el identificador del lote recuperable.'},{status:400});
 
@@ -2463,6 +2481,14 @@ async function POSTLive(req: NextRequest) {
         if(typeof payload.title!=='string'||!payload.title.trim()||payload.title.length>1000||payload.files.some((f:any)=>!f||!/^image\/(png|jpeg|webp|gif)$/.test(f.contentType||'')||typeof f.base64!=='string')||payload.files.reduce((sum:number,f:any)=>sum+f.base64.length,0)>2800000)throw Error('Revisa el título y las imágenes de la nota (2 MB en total).');
         await validateNotionCreationTarget(settings,payload);
       }
+      if (action === 'create-activity' || action === 'create-notion-page') {
+        const directFiles = Array.isArray(payload?.files) ? payload.files : [];
+        for (const f of directFiles) {
+          if (f?.notionUploadId && f?.notionReceipt) {
+            verifyNotionUploadReceipt(f.notionReceipt, { actor, fileUploadId: f.notionUploadId });
+          }
+        }
+      }
       const result = action==='create-note'?await durableStep(operationKey(settings.notionToken,actor,'note',payload.draftId),()=>createActivity(settings,actor,{...payload,start:undefined,end:undefined})):await createActivity(settings, actor, payload || {});
       if (result.activity.start) persistCalendarActivity(result.activity);
       const live = extractNotionPageData(result.page); liveNotionOverrides.set(live.id, live); previewMemoryCache.clear();
@@ -2542,6 +2568,11 @@ async function POSTLive(req: NextRequest) {
       const detailRich=(detailText.match(/[\s\S]{1,1800}/g)||['']).map(content=>({type:'text',text:{content}}));
       const attachmentFiles=Array.isArray(payload?.files)?payload.files:[];
       if(attachmentFiles.length>20)throw Error('Selecciona hasta 20 archivos.');
+      for(const f of attachmentFiles){
+        if(f?.notionUploadId&&f?.notionReceipt){
+          verifyNotionUploadReceipt(f.notionReceipt,{actor,fileUploadId:f.notionUploadId});
+        }
+      }
       const fileBlocks=await notionFileBlocks(effectiveSettings,attachmentFiles);
       const hasVideo=attachmentFiles.some((f:any)=>String(f.contentType||'').startsWith('video/')||/\.(mp4|webm|mov|m4v)$/i.test(f.filename||''))||/Dropbox:.*\.(mp4|webm|mov|m4v)(?:\n|$)/i.test(String(payload?.body||''));
       const playbackUrl=uploadId&&hasVideo?recordingPlaybackUrl(new URL(req.url).origin,pageId,uploadId):undefined;

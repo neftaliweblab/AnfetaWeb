@@ -9,7 +9,7 @@ import {startScreenRecording,recordingMime,RECORDING_MAX_BYTES} from '@/lib/scre
 import type {GlobalPasteImagePayload} from './GlobalPasteModal';
 import {RECORD_ACTIVITY_EVENT,recordingTarget,type RecordingTarget} from '@/lib/activityRecording';
 import {playCheckChime,sendWindowsNotification} from '@/services/windowsIntegration';
-import {blobToBase64} from '@/lib/blobBase64';
+import {NOTION_DIRECT_UPLOAD_MAX_BYTES, uploadFileDirectToNotion} from '@/lib/notionDirectUpload';
 import {ACTIVITY_TAGS, activePersonTag, passiveReviewerTag, type ActivityPerson, type ActivityPriority} from '@/services/activityTags';
 import {anfetaSync} from '@/lib/anfetaBroadcastSync';
 import {showCreationResult} from '@/components/CreationFeedback';
@@ -106,7 +106,7 @@ export const QUICK_NOTION_DESTINATIONS = Object.entries(ACTIVITY_TAGS).map(([per
   person, code: entry.active + '00', label: entry.active + '00 notion',
 }));
 export type RecordingUploadOptions = {person?: string; domain?: string; attach?: boolean; addToPending?: boolean};
-const DIRECT_NOTION_MAX_BYTES = 2500000;
+const DIRECT_NOTION_MAX_BYTES = NOTION_DIRECT_UPLOAD_MAX_BYTES;
 
 export function ScreenRecorder({onReady,onOpenDetailed,disabled=false}:{onOpenDetailed?:()=>void;onReady:(file:GlobalPasteImagePayload,target:RecordingTarget|null,options?:RecordingUploadOptions)=>Promise<boolean>;disabled?:boolean}){
   const clipboardSubmission=useRef(false);
@@ -182,7 +182,6 @@ export function ScreenRecorder({onReady,onOpenDetailed,disabled=false}:{onOpenDe
     try {
       const cleanDom = customDomain.trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
       if (video.size > DIRECT_NOTION_MAX_BYTES) {
-        // Large base64 bodies exceed Vercel's request limit. Hand off before reading the blob.
         const file={filename:'Grabacion_'+destCode+(video.type.includes('mp4')?'.mp4':'.webm'),contentType:video.type,sizeBytes:video.size,blob:video,base64:'',dataUrl:''};
         if (await onReady(file,targetRef.current,{person:targetPerson,domain:customDomain,addToPending})) {
           setVideo(null);setPhase('idle');setNotice('');setCustomDomain('');
@@ -190,7 +189,6 @@ export function ScreenRecorder({onReady,onOpenDetailed,disabled=false}:{onOpenDe
         }
         return;
       }
-      const base64 = await blobToBase64(video);
       const today = getMexicoToday();
       const start = `${today}T09:00:00-06:00`;
       const end = `${today}T10:00:00-06:00`;
@@ -209,6 +207,15 @@ export function ScreenRecorder({onReady,onOpenDetailed,disabled=false}:{onOpenDe
         return;
       }
 
+      const filename = `Grabacion_${destCode}_${today}_${Date.now()}${video.type.includes('mp4')?'.mp4':'.webm'}`;
+      const contentType = video.type || 'video/webm';
+      const uploaded = await uploadFileDirectToNotion(video, filename, contentType, {
+        onProgress: ({ label }) => {
+          if (mounted.current) setNotice(label);
+        },
+      });
+      if (mounted.current) setNotice(`Creando actividad en Notion para ${targetPerson} (${destCode})...`);
+
       const response = await fetchWithScheduleChoice('/api/data', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -226,9 +233,11 @@ export function ScreenRecorder({onReady,onOpenDetailed,disabled=false}:{onOpenDe
             addToPending,
             sourceQuickFloating: true,
             files: [{
-              filename: `Grabacion_${destCode}_${today}_${Date.now()}${video.type.includes('mp4')?'.mp4':'.webm'}`,
-              contentType: video.type || 'video/webm',
-              base64
+              filename: uploaded.filename,
+              contentType: uploaded.contentType,
+              sizeBytes: uploaded.sizeBytes,
+              notionUploadId: uploaded.fileUploadId,
+              notionReceipt: uploaded.notionReceipt,
             }]
           }
         })
@@ -425,7 +434,7 @@ export function ScreenRecorder({onReady,onOpenDetailed,disabled=false}:{onOpenDe
     {target&&<p className="mt-2 break-words text-cyan-100 font-medium">{phase==='preview'?'Destino vinculado: ':'Grabando para: '}{target.title}</p>}
     {phase==='recording'&&<><p role="status" className="my-2">{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')} · {(bytes/1048576).toFixed(1)} MB · Máximo 10 minutos / 128 MB</p>{(seconds>=540||bytes>=RECORDING_MAX_BYTES*.9)&&<p role="status" className="my-2 text-amber-200">Cerca del límite. La grabación se detendrá automáticamente; podrás revisarla.</p>}<button onClick={()=>session.current?.stop()} className="rounded bg-rose-700 px-3 py-2">Detener y revisar</button></>}
     {phase==='preview'&&<>
-      {!!video&&video.size>DIRECT_NOTION_MAX_BYTES&&<p className="rounded border border-amber-700 p-2 text-xs text-amber-200">Video mayor de 2.5 MB: elige un responsable para abrir la subida por fragmentos. Revisa Notion + Dropbox antes de confirmar; Solo Notion admite hasta 2.5 MB.</p>}
+      {!!video&&video.size>DIRECT_NOTION_MAX_BYTES&&<p className="rounded border border-amber-700 p-2 text-xs text-amber-200">Video mayor de 128 MB: descárgalo o usa Notion + Dropbox para subirlo por fragmentos.</p>}
       <video src={url} controls playsInline preload="metadata" onError={()=>setNotice('Tu navegador no pudo previsualizar este códec; puedes descargarlo o subirlo directo a Notion/Dropbox.')} className="my-3 w-full max-h-[45dvh] rounded"/>
       <p className="text-[11px] text-slate-300">
         {((video?.size||0)/1048576).toFixed(1)} MB · {video?.type.includes('mp4')?'MP4':'WebM'} · {Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')} · {microphone?'Con micrófono':'Sin micrófono'}
