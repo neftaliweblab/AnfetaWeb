@@ -1,5 +1,6 @@
 "use client";
 import {calendarDisplayTitle} from '@/services/calendarPresentation';
+import {formatNotionDisplayPathText} from '@/lib/notionBaseCatalog';
 import {runActivityDetailRequest} from '@/lib/activityDetailQueue';
 import {useEffect,useRef,useState,useMemo} from 'react';
 import type {NotionCalendarActivity} from '@/types/anfeta';
@@ -168,7 +169,7 @@ export function ActivityContentPanel({activity,currentUser,onEditingChange,defau
     <div className="flex flex-wrap items-center justify-between border-b border-slate-800/80 pb-2 mb-2 gap-2 text-xs">
       <div className="flex items-center gap-2 min-w-0">
         <span className="flex items-center justify-center w-5 h-5 rounded bg-cyan-950/90 border border-cyan-500/40 text-cyan-400 text-[11px] font-bold shrink-0">📋</span>
-        <span className="font-semibold text-slate-100 truncate max-w-sm sm:max-w-md">{cleanActivityTitle?calendarDisplayTitle(activity.title,activity.domain):activity.title||'Contenido de la actividad'}</span>
+        <span className="font-semibold text-slate-100 truncate max-w-sm sm:max-w-md">{cleanActivityTitle?calendarDisplayTitle(activity.title,activity.domain):formatNotionDisplayPathText(activity.title)||'Contenido de la actividad'}</span>
         {checklistBlocks.length>0&&<span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-950/70 border border-emerald-500/40 text-emerald-300">✓ {completedChecks} / {checklistBlocks.length} completados</span>}
       </div>
       <div className="flex items-center gap-2 shrink-0">

@@ -4,6 +4,13 @@ import { normalizePerson, PERSON_ALIASES } from './identityNormalizer';
 import { activityPerson } from './activityTags';
 import { cleanPageId } from './notionEventSync';
 
+export interface NotionDebateAttachment {
+  category: 'image' | 'video' | 'audio' | 'pdf' | 'file';
+  name: string;
+  url: string;
+  expiryTime?: string;
+}
+
 export interface NotionDebateComment {
   id: string;
   discussionId: string;
@@ -14,6 +21,7 @@ export interface NotionDebateComment {
   text: string;
   rawText: string;
   createdTime: string;
+  attachments: NotionDebateAttachment[];
 }
 
 export interface NotionDebateThread {
@@ -123,6 +131,46 @@ function richTextToPlain(richText: any[]): string {
     .join('');
 }
 
+function inferAttachmentCategory(
+  rawCategory: unknown,
+  url: string,
+  name: string
+): NotionDebateAttachment['category'] {
+  const cat = String(rawCategory || '').toLowerCase();
+  if (cat === 'image') return 'image';
+  if (cat === 'video') return 'video';
+  if (cat === 'audio') return 'audio';
+  if (cat === 'pdf') return 'pdf';
+  const probe = `${name} ${url.split('?')[0]}`.toLowerCase();
+  if (/\.(png|jpe?g|gif|webp|svg|bmp|avif)(?:$|\?)/i.test(probe)) return 'image';
+  if (/\.(mp3|wav|ogg|oga|m4a|aac|flac)(?:$|\?)/i.test(probe)) return 'audio';
+  if (/\.(mp4|webm|mov|mkv|ogv|m4v)(?:$|\?)/i.test(probe)) return 'video';
+  if (/\.pdf(?:$|\?)/i.test(probe)) return 'pdf';
+  return 'file';
+}
+
+function normalizeNotionAttachments(rawAttachments: any): NotionDebateAttachment[] {
+  if (!Array.isArray(rawAttachments)) return [];
+  const out: NotionDebateAttachment[] = [];
+  for (const att of rawAttachments) {
+    const url = String(att?.file?.url || att?.external?.url || att?.url || '').trim();
+    if (!url) continue;
+    let fallbackName = 'Archivo adjunto';
+    try {
+      const pathPart = new URL(url).pathname.split('/').pop() || '';
+      if (pathPart) fallbackName = decodeURIComponent(pathPart);
+    } catch {}
+    const name = String(att?.name || att?.file?.name || fallbackName).trim() || 'Archivo adjunto';
+    out.push({
+      category: inferAttachmentCategory(att?.category, url, name),
+      name,
+      url,
+      expiryTime: att?.file?.expiry_time ? String(att.file.expiry_time) : undefined,
+    });
+  }
+  return out;
+}
+
 function normalizeNotionComment(raw: any, fallbackPageId: string): NotionDebateComment {
   const rawText = richTextToPlain(raw?.rich_text || []);
   const parsed = parseSignedDebateBody(rawText);
@@ -137,6 +185,7 @@ function normalizeNotionComment(raw: any, fallbackPageId: string): NotionDebateC
     text: parsed.text,
     rawText,
     createdTime: String(raw?.created_time || new Date().toISOString()),
+    attachments: normalizeNotionAttachments(raw?.attachments),
   };
 }
 
@@ -214,15 +263,26 @@ export async function createPageComment(
     discussionId?: string;
     author: string;
     text: string;
+    attachments?: Array<{ fileUploadId: string; filename?: string }>;
   }
 ): Promise<NotionDebateComment> {
   const cleanId = cleanPageId(input.pageId);
   if (!/^[a-f0-9]{32}$/.test(cleanId)) {
     throw new Error('ID de página de Notion inválido.');
   }
-  const cleanText = String(input.text || '').trim();
+  const cleanAttachments = Array.isArray(input.attachments)
+    ? input.attachments
+        .filter((a) => a && /^[a-f0-9-]{32,36}$/i.test(String(a.fileUploadId || '').trim()))
+        .slice(0, 3)
+    : [];
+  const rawInputText = String(input.text || '').trim();
+  const fallbackAttachmentLabel =
+    cleanAttachments.length > 0
+      ? `📎 ${cleanAttachments.map((a) => a.filename || 'Archivo adjunto').join(', ')}`
+      : '';
+  const cleanText = rawInputText || fallbackAttachmentLabel;
   if (!cleanText || cleanText.length > 1800) {
-    throw new Error('Escribe un comentario entre 1 y 1800 caracteres.');
+    throw new Error('Escribe un comentario o adjunta al menos un archivo (máximo 1800 caracteres).');
   }
 
   const signedBody = formatSignedDebateBody(input.author, cleanText);
@@ -234,6 +294,13 @@ export async function createPageComment(
       },
     ],
   };
+
+  if (cleanAttachments.length > 0) {
+    payload.attachments = cleanAttachments.map((a) => ({
+      type: 'file_upload',
+      file_upload_id: a.fileUploadId.trim(),
+    }));
+  }
 
   if (input.discussionId && /^[a-f0-9-]{32,36}$/i.test(input.discussionId.trim())) {
     payload.discussion_id = input.discussionId.trim();

@@ -5,6 +5,7 @@ import { supabaseConfigured, supabaseAdmin, supabaseIdentity } from '@/services/
 import { normalizePerson, PERSON_ALIASES } from '@/services/identityNormalizer';
 import { sendPwaPush } from '@/services/pwaPush';
 import { cleanPageId } from '@/services/notionEventSync';
+import { verifyNotionUploadReceipt } from '@/services/notionDirectUploadServer';
 import {
   listPageComments,
   createPageComment,
@@ -132,6 +133,7 @@ export async function POST(req: Request) {
     const cleanId = cleanPageId(body?.pageId);
     const discussionId = typeof body?.discussionId === 'string' ? body.discussionId.trim() : undefined;
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
+    const rawAttachments = Array.isArray(body?.attachments) ? body.attachments.slice(0, 3) : [];
     const pageTitle = typeof body?.pageTitle === 'string' ? body.pageTitle.trim().slice(0, 140) : '';
     const pageUrl =
       typeof body?.pageUrl === 'string' && /^https?:\/\//i.test(body.pageUrl)
@@ -141,8 +143,24 @@ export async function POST(req: Request) {
     if (!/^[a-f0-9]{32}$/.test(cleanId)) {
       return NextResponse.json({ error: 'ID de página de Notion inválido.' }, { status: 400 });
     }
-    if (!text || text.length > 1800) {
-      return NextResponse.json({ error: 'Escribe un comentario entre 1 y 1800 caracteres.' }, { status: 400 });
+    if ((!text && rawAttachments.length === 0) || text.length > 1800) {
+      return NextResponse.json(
+        { error: 'Escribe un comentario o adjunta un archivo (máximo 1800 caracteres).' },
+        { status: 400 }
+      );
+    }
+
+    const verifiedAttachments: Array<{ fileUploadId: string; filename?: string }> = [];
+    for (const att of rawAttachments) {
+      const fileUploadId = String(att?.fileUploadId || '').trim();
+      const filename = typeof att?.filename === 'string' ? att.filename.trim().slice(0, 140) : undefined;
+      if (!/^[a-f0-9-]{32,36}$/i.test(fileUploadId)) {
+        return NextResponse.json({ error: 'ID de archivo adjunto inválido.' }, { status: 400 });
+      }
+      if (att?.notionReceipt || process.env.SUPABASE_SECRET_KEY || process.env.ANFETA_UPLOAD_SECRET) {
+        verifyNotionUploadReceipt(String(att?.notionReceipt || ''), { actor, fileUploadId });
+      }
+      verifiedAttachments.push({ fileUploadId, filename });
     }
 
     const author = normalizePerson(actor);
@@ -152,6 +170,7 @@ export async function POST(req: Request) {
       discussionId,
       author,
       text,
+      attachments: verifiedAttachments,
     });
 
     const refreshed = await listPageComments(settings, cleanId);

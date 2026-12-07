@@ -629,4 +629,9 @@ test('15) Debates de Notion: firmas de autor, extracción de @menciones (@iisai@
   assert.equal(threads[1].discussionId, 'd1');
   assert.equal(threads[1].comments[0].id, 'c1');
   assert.equal(threads[1].comments[1].id, 'c2');
+
+  const debatesSrc = fs.readFileSync(path.join(root, 'src/components/NotionDebatesPanel.tsx'), 'utf8');
+  assert.match(debatesSrc, /uploadFileDirectToNotion/);
+  assert.match(debatesSrc, /toggleAudioRecording/);
+  assert.match(debatesSrc, /onPaste=\{handlePaste\}/);
 });
