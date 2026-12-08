@@ -748,3 +748,14 @@ test('17) Buscador: agrupación Dominio/Persona, Terminados/No terminados y excl
   const cfg = normalizeSearchTabConfig({ excludedYears: [2027, '2027', 1999] });
   assert.deepEqual(cfg.excludedYears, [2027]);
 });
+
+test('18) Páginas archivadas: archive-page y cleanupExpiredResponsePages registran tombstone, invalidan snapshot y ResultsViewHost filtra deletedPageIds', () => {
+  const routeSrc = fs.readFileSync(path.join(root, 'src/app/api/data/route.ts'), 'utf8');
+  assert.match(routeSrc, /eventType:\s*'response_cleanup'/);
+  assert.match(routeSrc, /eventType:\s*'manual_archive'/);
+  assert.match(routeSrc, /body\?\.action==='archive-page'\|\|body\?\.action==='archive-item'/);
+
+  const hostSrc = fs.readFileSync(path.join(root, 'src/components/ResultsViewHost/ResultsViewHost.tsx'), 'utf8');
+  assert.match(hostSrc, /recentData\?\.deletedPageIds/);
+  assert.match(hostSrc, /rememberDeletedPages\(currentUser,\s*deletedFromSync\)/);
+});

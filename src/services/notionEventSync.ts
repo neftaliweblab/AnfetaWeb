@@ -17,6 +17,8 @@ export type PageEventType =
   | 'page.content_updated'
   | 'page.created'
   | 'manual_delete'
+  | 'manual_archive'
+  | 'response_cleanup'
   | 'manual_restore'
   | 'polled_state';
 

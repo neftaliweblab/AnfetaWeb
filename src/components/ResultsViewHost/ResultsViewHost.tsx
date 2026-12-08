@@ -732,10 +732,21 @@ export function ResultsViewHost({
       const incomingRecent: SearchResultRow[] = Array.isArray(recentData?.items) ? recentData.items : [];
       const incomingContent: SearchResultRow[] = Array.isArray(contentData?.items) ? contentData.items : [];
       const allIncoming = [...incomingRecent, ...incomingContent];
+      const deletedFromSync = [
+        ...(Array.isArray(recentData?.deletedPageIds) ? recentData.deletedPageIds : []),
+        ...(Array.isArray(contentData?.deletedPageIds) ? contentData.deletedPageIds : []),
+      ];
+      if (deletedFromSync.length > 0) {
+        rememberDeletedPages(currentUser, deletedFromSync);
+      }
 
-      if (allIncoming.length > 0) {
+      if (allIncoming.length > 0 || deletedFromSync.length > 0) {
         setContentSyncStatus('syncing');
-        setContentSyncMessage(`⚡ ${allIncoming.length} página(s) modificada(s), actualizando…`);
+        setContentSyncMessage(
+          allIncoming.length > 0
+            ? `⚡ ${allIncoming.length} página(s) modificada(s), actualizando…`
+            : `🧹 Ocultando ${deletedFromSync.length} página(s) archivada(s)…`
+        );
 
         const updates = allIncoming.map(row => ({
           id: row.externalId || row.id,
@@ -749,9 +760,12 @@ export function ResultsViewHost({
         }));
 
         setItems(previous => {
-          const updated = applyNotionStates(previous, updates);
+          const updated = updates.length > 0 ? applyNotionStates(previous, updates) : previous;
           const known = new Set(updated.filter(isNotionItem).map(row => cleanPageId(row.externalId || row.id)));
-          return filterDeletedPages([...updated, ...allIncoming.filter(row => !known.has(cleanPageId(row.externalId || row.id)))], currentUser);
+          return filterDeletedPages(
+            [...updated, ...allIncoming.filter(row => !known.has(cleanPageId(row.externalId || row.id)))],
+            currentUser
+          );
         });
       }
 

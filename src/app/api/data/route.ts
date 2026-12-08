@@ -1413,7 +1413,20 @@ async function GETLive(req: NextRequest, previous?:any, bootstrap=false, verifie
         after(async () => {
           try {
             const cleanupSettings={...getSettings(),notionToken:token};
-            await runMaintenanceOnce('response-cleanup:'+notionSourceKey(cleanupSettings),()=>cleanupExpiredResponsePages(cleanupSettings));
+            await runMaintenanceOnce('response-cleanup:'+notionSourceKey(cleanupSettings),async()=>{
+              const res=await cleanupExpiredResponsePages(cleanupSettings);
+              const ids=Array.isArray(res?.archivedIds)?res.archivedIds.map((id:string)=>cleanPageId(id)).filter((id:string)=>/^[a-f0-9]{32}$/.test(id)):[];
+              if(ids.length>0){
+                const sourceKey=notionSourceKey(cleanupSettings);
+                const nowIso=new Date().toISOString();
+                for(const cleanId of ids){
+                  recordDeletedPage(token,cleanId);
+                  await recordPageEvent({sourceKey,pageId:cleanId,state:'deleted',eventType:'response_cleanup',serverModified:nowIso}).catch(()=>undefined);
+                }
+                if(supabaseConfigured())await invalidateSnapshots(cleanupSettings,true).catch(()=>undefined);
+              }
+              return res;
+            });
           } catch {}
         });
       }
@@ -4059,6 +4072,7 @@ async function POSTLive(req: NextRequest) {
 
     if (action === "archive-page" || action === "archive-item") {
       const token = resolveNotionToken(req) || payload?.token || getSettings().notionToken;
+      const settings = { ...getSettings(), notionToken: token };
       const rawId = String(payload?.id || payload?.pageId || "").trim();
       const cleanId = cleanPageId(rawId);
       if (!cleanId || !token) {
@@ -4067,7 +4081,18 @@ async function POSTLive(req: NextRequest) {
       try {
         await archiveNotionPage(token, cleanId);
         recordDeletedPage(token, cleanId);
-        return NextResponse.json({ success: true, pageId: cleanId, archived: true });
+        try {
+          const sourceKey = notionSourceKey(settings);
+          await recordPageEvent({
+            sourceKey,
+            pageId: cleanId,
+            state: 'deleted',
+            eventType: 'manual_archive',
+            serverModified: new Date().toISOString(),
+          });
+        } catch {}
+        clearReadBlocksCache(settings);
+        return NextResponse.json({ success: true, pageId: cleanId, archived: true, removedIds: [rawId || cleanId] });
       } catch (err: any) {
         return NextResponse.json({ success: false, error: err.message || "Error al archivar en Notion." }, { status: 500 });
       }
@@ -4475,12 +4500,12 @@ async function GETSnapshot(req:NextRequest,verifiedActor?:string,providedContext
 
 async function POSTWithInvalidation(req:NextRequest){
  const body=await req.clone().json().catch(()=>null),response=await POSTLive(req);
- const changes=['create-note','unified-upload','attach-to-notion-page','create-activity','create-notion-page','sync-notion','update-activity-status','update-activity-schedule','update-activity-assignee','update-activity-details','save-activity-link','run-backfill-activity-links','calendar-batch-schedule','rename-item','duplicate-item','delete-item','delete-items','create-from-template','calendar-automation-run'];
+ const changes=['create-note','unified-upload','attach-to-notion-page','create-activity','create-notion-page','sync-notion','update-activity-status','update-activity-schedule','update-activity-assignee','update-activity-details','save-activity-link','run-backfill-activity-links','calendar-batch-schedule','rename-item','duplicate-item','delete-item','delete-items','archive-page','archive-item','create-from-template','calendar-automation-run'];
  if(!supabaseConfigured()||!response.ok||!changes.includes(body?.action))return response;
  const outcome=await response.clone().json().catch(()=>null);if(outcome?.success===false||outcome?.error)return response;
  if(body.action==='update-activity-status'&&typeof body.payload?.ftfVerified==='boolean'&&!body.payload.status)return response;
  if(body.action==='calendar-automation-run'){const result=await response.clone().json();if(!result.report?.moved&&!result.report?.ftf?.reset)return response;}
- try{const token=body?.payload?.token||resolveNotionToken(req),isDelete=body?.action==='delete-item'||body?.action==='delete-items';await invalidateSnapshots({...getSettings(),notionToken:token},isDelete);}
+ try{const token=body?.payload?.token||resolveNotionToken(req),isDelete=body?.action==='delete-item'||body?.action==='delete-items'||body?.action==='archive-page'||body?.action==='archive-item';await invalidateSnapshots({...getSettings(),notionToken:token},isDelete);}
  catch(error){const data=await response.json();return NextResponse.json({...data,warning:error instanceof Error?error.message:'No se pudo invalidar la copia.'},{status:response.status});}
  return response;
 }
