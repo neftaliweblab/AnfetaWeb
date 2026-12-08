@@ -142,11 +142,12 @@ function computeClampedDropdownLeft(
 const CLEAN_GROUP_OPTIONS = [
   { value: "none", label: "Ninguno", desc: "Lista continua ordenada por relevancia y activas primero" },
   { value: "database", label: "Base de datos", desc: "Separa Revisiones, Clientes, Dominios y demás bases" },
-  { value: "domain", label: "Dominio", desc: "Agrupa por sitio web o proyecto raíz" },
+  { value: "domain", label: "Dominio / Persona", desc: "Agrupa por sitio web, dominio o persona" },
   { value: "status", label: "Estado", desc: "Por hacer, En revisión, Terminadas, Suspendidas" },
   { value: "person", label: "Responsable", desc: "Separado por cada ejecutor asignado" },
   { value: "project_type", label: "Tipo / área", desc: "WEB (.webs), ADS (.ads), SEO, Aplicación, Software..." },
   { value: "month", label: "Mes", desc: "Conserva todos los meses; actual primero" },
+  { value: "completed", label: "Terminados / No terminados", desc: "Separa actividades pendientes/activas de las terminadas" },
 ];
 
 function SearchConfigRowComponent({

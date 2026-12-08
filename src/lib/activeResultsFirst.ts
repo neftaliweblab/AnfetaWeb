@@ -173,7 +173,14 @@ export function getItemGroupKey(item: any, groupBy: string): string {
 
   if (groupBy === "domain" || groupBy === "domain_nobilling") {
     const dom = resolveItemDomain(item, parsed.domain);
-    return dom ? `🌐 ${dom}` : "🌐 Sin dominio";
+    if (dom) return `🌐 ${dom}`;
+    const person = normalizePerson(resultAssignedPerson(item));
+    if (person && person !== "Sin asignar") return `👤 ${person}`;
+    return "🌐 Sin dominio";
+  }
+
+  if (groupBy === "completed") {
+    return isCompletedResult(item) ? "✅ Terminados" : "⏳ No terminados";
   }
 
   if(groupBy==='status')return 'Estado: '+(parsed.workflow||'Sin clasificar');

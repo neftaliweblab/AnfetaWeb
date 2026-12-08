@@ -67,7 +67,7 @@ import { GlobalPasteModal, GlobalPasteImagePayload } from "./GlobalPasteModal";
 import {installSearchTypingFocus,insertSearchText} from '@/lib/searchTypingFocus';
 import {matchesContentClassification} from '@/lib/contentClassification';
 import { searchDatabaseOptions } from "@/lib/searchDatabase";
-import { itemMatchesMonthFilter } from "@/lib/searchMonthOrder";
+import { isItemExcludedByYear, itemMatchesMonthFilter, resultYear } from "@/lib/searchMonthOrder";
 import { resolveItemDomain } from "@/lib/visualTitleParser";
 import { filterByNotionBase, isNotionItem, isDropboxItem, isLegacyDropboxDiskItem } from "@/lib/notionFilters";
 import { matchesFlexibleOrQuotedQuery, type SearchMatchOptions } from "@/services/advancedQuery";
@@ -246,6 +246,7 @@ export function ResultsViewHost({
   });
   const [billingFilter, setBillingFilter] = useState<'include' | 'exclude' | 'only'>('exclude');
   const [paymentFilter, setPaymentFilter] = useState<'include' | 'exclude' | 'only'>('exclude');
+  const [excludedYears, setExcludedYears] = useState<number[]>([]);
   const [activeCriteria, setActiveCriteria] = useState<ActiveSearchCriterion[]>([]);
 
   const handleGroupByChange = (val: string) => {
@@ -925,19 +926,19 @@ export function ResultsViewHost({
   const focusSearch=()=>requestSearchFocus(value=>value+1);
   useEffect(()=>{if(!isActive)return;const frame=requestAnimationFrame(()=>focusSearchField(resultsRoot.current));return()=>cancelAnimationFrame(frame);},[searchFocusRequest,isActive,currentUser]);
 
-  function currentTabConfig(){return normalizeSearchTabConfig({hideTerminated,billingFilter,paymentFilter,activeCriteria,selectedScope,selectedMonth,resultPerson,groupBy,resultSort,classification,filterFavorites,filterToday,statusFilter,searchOptions});}
+  function currentTabConfig(){return normalizeSearchTabConfig({hideTerminated,billingFilter,paymentFilter,activeCriteria,selectedScope,selectedMonth,resultPerson,groupBy,resultSort,classification,filterFavorites,filterToday,statusFilter,excludedYears,searchOptions});}
   function applyTabConfig(raw:unknown){
     const config=normalizeSearchTabConfig(raw);
     setHideTerminated(config.hideTerminated);setBillingFilter(config.billingFilter);setPaymentFilter(config.paymentFilter);setActiveCriteria(config.activeCriteria);
     setSelectedScope(config.selectedScope);setSelectedMonth(config.selectedMonth);setResultPerson(config.resultPerson);setGroupBy(config.groupBy);setResultSort(config.resultSort);
-    setClassification(config.classification);setFilterFavorites(config.filterFavorites);setFilterToday(config.filterToday);setStatusFilter(config.statusFilter);setSearchOptions(config.searchOptions);
+    setClassification(config.classification);setFilterFavorites(config.filterFavorites);setFilterToday(config.filterToday);setStatusFilter(config.statusFilter);setExcludedYears(config.excludedYears);setSearchOptions(config.searchOptions);
   }
   // Persist the active configuration too, even if the user reloads without changing tabs.
   useEffect(()=>{
     if(tabsOwner!==tabsKey)return;
     const config=currentTabConfig();
     setTabs(previous=>previous.map(tab=>tab.id===activeTabId&&JSON.stringify(tab.config)!==JSON.stringify(config)?{...tab,config}:tab));
-  },[tabsOwner,tabsKey,activeTabId,hideTerminated,billingFilter,paymentFilter,activeCriteria,selectedScope,selectedMonth,resultPerson,groupBy,resultSort,classification,filterFavorites,filterToday,statusFilter,searchOptions]);
+  },[tabsOwner,tabsKey,activeTabId,hideTerminated,billingFilter,paymentFilter,activeCriteria,selectedScope,selectedMonth,resultPerson,groupBy,resultSort,classification,filterFavorites,filterToday,statusFilter,excludedYears,searchOptions]);
   const handleSelectTab=(tabId:string)=>{
     const target=tabs.find(tab=>tab.id===tabId);if(!target)return;
     focusSearch();if(tabId===activeTabId)return;
@@ -2005,6 +2006,9 @@ export function ResultsViewHost({
     if (selectedMonth && selectedMonth !== "Todos") {
       res = res.filter((it) => itemMatchesMonthFilter(it, selectedMonth));
     }
+    if (excludedYears.length > 0) {
+      res = res.filter((it) => !isItemExcludedByYear(it, excludedYears));
+    }
 
     res=res.filter(item=>matchesResultStatus(item,statusFilter));
     if (hideTerminatedMode === "all" || (hideTerminatedMode === "none" && hideTerminated)) {
@@ -2079,9 +2083,9 @@ export function ResultsViewHost({
 
     res = sortSearchRows(res, resultSort, new Date(), deferredQuery);
     return orderSearchResults(res, groupBy);
-  }, [items, initialDirectActivity, activeTabId, deferredQuery, searchOptions, selectedScope, filterFavorites, favorites, selectedMonth, groupBy, resultPerson,currentMonth,resultSort,classification,currentSearchDay,statusFilter,filterToday,hideTerminated,hideTerminatedMode,billingFilter,paymentFilter,activeCriteria, liveDropboxItems]);
+  }, [items, initialDirectActivity, activeTabId, deferredQuery, searchOptions, selectedScope, filterFavorites, favorites, selectedMonth, excludedYears, groupBy, resultPerson,currentMonth,resultSort,classification,currentSearchDay,statusFilter,filterToday,hideTerminated,hideTerminatedMode,billingFilter,paymentFilter,activeCriteria, liveDropboxItems]);
 
-  useEffect(()=>{setCurrentPage(1);},[deferredQuery,selectedScope,resultPerson,pageSize,selectedMonth,filterFavorites,resultSort,classification,statusFilter,hideTerminated,hideTerminatedMode,billingFilter,paymentFilter,activeCriteria, liveDropboxItems]);
+  useEffect(()=>{setCurrentPage(1);},[deferredQuery,selectedScope,resultPerson,pageSize,selectedMonth,excludedYears,filterFavorites,resultSort,classification,statusFilter,hideTerminated,hideTerminatedMode,billingFilter,paymentFilter,activeCriteria, liveDropboxItems]);
   useEffect(()=>{setCurrentPage(page=>Math.min(page,Math.max(1,Math.ceil(filteredItems.length/pageSize))));},[filteredItems.length,pageSize]);
 
   useEffect(()=>{const remove=(event?:Event)=>{if(!isDeletedPagesEvent(event,currentUser))return;setItems(prev=>filterDeletedPages(prev,currentUser));if(deleteErrorIds.current.length&&deleteErrorIds.current.every(id=>deletedPages(currentUser).has(pageIdentity(id)))){setDeleteFeedback(null);deleteErrorIds.current=[];}setSelectedItem(previous=>previous&&deletedPages(currentUser).has(pageIdentity(previous))?null:previous);setSelectedIds(previous=>new Set([...previous].filter(id=>!deletedPages(currentUser).has(pageIdentity(id)))));};window.addEventListener(DELETED_PAGES_EVENT,remove);window.addEventListener('storage',remove);return()=>{window.removeEventListener(DELETED_PAGES_EVENT,remove);window.removeEventListener('storage',remove);};},[currentUser]);
@@ -2657,6 +2661,7 @@ export function ResultsViewHost({
                       setFilterFavorites(false);
                       setFilterToday(false);
                       setSelectedMonth('Todos');
+                      setExcludedYears([]);
                       setActiveCriteria([]);
                       focusSearch();
                     }}
@@ -2678,12 +2683,13 @@ export function ResultsViewHost({
               >
                 {([
                   { value: "none", label: "Sin agrupar" },
-                  { value: "domain", label: "Dominio" },
+                  { value: "domain", label: "Dominio / Persona" },
                   { value: "project_type", label: "Tipo / área" },
                   { value: "person", label: "Responsable" },
                   { value: "status", label: "Estado" },
                   { value: "month", label: "Mes" },
                   { value: "database", label: "Base" },
+                  { value: "completed", label: "Terminados" },
                 ] as const).map((opt) => {
                   const active = opt.value === "none" ? !groupBy || groupBy === "none" : groupBy === opt.value;
                   return (
@@ -2703,6 +2709,115 @@ export function ResultsViewHost({
                     </button>
                   );
                 })}
+              </div>
+              <span className="h-4 w-px bg-[#26354A] hidden sm:inline-block" aria-hidden="true" />
+              <div
+                className="flex flex-wrap items-center gap-1"
+                role="group"
+                aria-label="Filtro de terminados y no terminados"
+              >
+                {(() => {
+                  const isCompletedOnly = statusFilter === "completed";
+                  const isActiveOnly =
+                    !isCompletedOnly && (hideTerminatedMode === "all" || (hideTerminatedMode === "none" && hideTerminated));
+                  const isAllTerm = !isCompletedOnly && !isActiveOnly;
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        aria-pressed={isAllTerm}
+                        onClick={() => {
+                          setStatusFilter("all");
+                          setHideTerminated(false);
+                          setHideTerminatedMode("none");
+                        }}
+                        className={`px-2 py-1 rounded border text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          isAllTerm
+                            ? "bg-slate-800 text-white border-slate-500"
+                            : "bg-[#141B26] text-slate-400 border-[#26354A] hover:text-white"
+                        }`}
+                        title="Mostrar actividades terminadas y no terminadas"
+                      >
+                        Todos
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={isActiveOnly}
+                        onClick={() => {
+                          setStatusFilter("all");
+                          setHideTerminated(true);
+                          setHideTerminatedMode("all");
+                        }}
+                        className={`px-2 py-1 rounded border text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          isActiveOnly
+                            ? "bg-emerald-950/90 text-emerald-200 border-emerald-500/80"
+                            : "bg-[#141B26] text-slate-300 border-[#26354A] hover:text-white hover:border-emerald-500/50"
+                        }`}
+                        title="Mostrar solo actividades no terminadas (pendientes/activas)"
+                      >
+                        No terminados
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={isCompletedOnly}
+                        onClick={() => {
+                          setHideTerminated(false);
+                          setHideTerminatedMode("none");
+                          setStatusFilter("completed");
+                        }}
+                        className={`px-2 py-1 rounded border text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          isCompletedOnly
+                            ? "bg-violet-950/90 text-violet-200 border-violet-500/80"
+                            : "bg-[#141B26] text-slate-300 border-[#26354A] hover:text-white hover:border-violet-500/50"
+                        }`}
+                        title="Mostrar solo actividades terminadas"
+                      >
+                        Terminados
+                      </button>
+                    </>
+                  );
+                })()}
+              </div>
+              <span className="h-4 w-px bg-[#26354A] hidden sm:inline-block" aria-hidden="true" />
+              <div
+                className="flex flex-wrap items-center gap-1"
+                role="group"
+                aria-label="Excluir años"
+              >
+                <span className="text-[10px] text-slate-400 font-mono px-0.5">Excluir:</span>
+                {Array.from(
+                  new Set<number>([
+                    2027,
+                    2026,
+                    ...excludedYears,
+                    ...items.map((it) => resultYear(it)).filter((y) => y >= 2020 && y <= 2039),
+                  ])
+                )
+                  .sort((a, b) => b - a)
+                  .slice(0, 5)
+                  .map((yr) => {
+                    const isExcluded = excludedYears.includes(yr);
+                    return (
+                      <button
+                        key={yr}
+                        type="button"
+                        aria-pressed={isExcluded}
+                        onClick={() =>
+                          setExcludedYears((prev) =>
+                            prev.includes(yr) ? prev.filter((y) => y !== yr) : [...prev, yr].sort((a, b) => a - b)
+                          )
+                        }
+                        className={`px-2 py-1 rounded border text-[10px] font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          isExcluded
+                            ? "bg-rose-950/90 text-rose-200 border-rose-500/80 line-through decoration-rose-300/80"
+                            : "bg-[#141B26] text-slate-300 border-[#26354A] hover:text-white hover:border-rose-500/50"
+                        }`}
+                        title={isExcluded ? `Volver a mostrar año ${yr}` : `Ocultar resultados de ${yr}`}
+                      >
+                        {isExcluded ? `🚫 ${yr}` : yr}
+                      </button>
+                    );
+                  })}
               </div>
             </div>
           }

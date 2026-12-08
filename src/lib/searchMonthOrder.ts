@@ -24,6 +24,21 @@ export function itemMatchesMonthFilter(item:any,selectedMonth:string){
   if(month && MONTHS[month-1]===target)return true;
   return String(item?.name||item?.title||'').toUpperCase().includes(target);
 }
+export function resultYear(item:any):number{
+  const m=resultMonth(item);
+  if(m.year>0)return m.year;
+  const title=String(item?.name||item?.title||item?.Name||item?.Title||'');
+  const explicit=title.match(/(?<!\d)(20[23]\d)(?!\d)/);
+  if(explicit)return Number(explicit[1]);
+  const iso=String(item?.scheduledDate||item?.dateStart||item?.dueDate||item?.start||'').match(/^(20[23]\d)-/);
+  if(iso)return Number(iso[1]);
+  return 0;
+}
+export function isItemExcludedByYear(item:any,excludedYears:readonly number[]):boolean{
+  if(!excludedYears||excludedYears.length===0)return false;
+  const year=resultYear(item);
+  return year>0&&excludedYears.includes(year);
+}
 export function resultMonthKey(item:any){const {year,month}=resultMonth(item);return month?'📅 Mes: '+(year?year+' · ':'')+MONTHS[month-1]+(year?'':' (sin año)'):'📅 Sin mes';}
 export function sortMonthGroups<T extends {items:any[]}>(groups:T[],now=new Date()):T[]{
   const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',year:'numeric',month:'numeric'}).formatToParts(now);

@@ -728,3 +728,23 @@ test('16) Checklist dentro de desplegables: cache de padre en toggle, rich_text 
   assert.match(modalSrc, /No tienes permiso para editar o programar checks/);
   assert.match(modalSrc, /daily\.backlogPending\.slice\(0,\s*5\)\.map\(\(i\)\s*=>\s*i\.blockId\s*\|\|\s*i\.id\)/);
 });
+
+test('17) Buscador: agrupación Dominio/Persona, Terminados/No terminados y exclusión de años (2027)', () => {
+  const { getItemGroupKey } = require(root + '/src/lib/activeResultsFirst.ts');
+  const { resultYear, isItemExcludedByYear } = require(root + '/src/lib/searchMonthOrder.ts');
+  const { normalizeSearchTabConfig } = require(root + '/src/lib/searchTabConfig.ts');
+
+  assert.equal(getItemGroupKey({ name: 'prtuz | 💻 WWEBS | 12DIC.w.f01.01 Tarea', updateStatus: 'Por hacer' }, 'completed'), '⏳ No terminados');
+  assert.equal(getItemGroupKey({ name: 'tuz | 💻 WWEBS | 12DIC.w.f01.01 Tarea', updateStatus: 'Terminada' }, 'completed'), '✅ Terminados');
+  assert.equal(getItemGroupKey({ name: 'prtuz | 💻 WWEBS | 12DIC.w.f01.01 Sin web | 👥 eed11', assignee: 'Edwin' }, 'domain'), '👤 Edwin');
+  assert.equal(getItemGroupKey({ name: 'prtuz | 🌐 calderasdelnorte.com | 12DIC.w.f01.01 SEO' }, 'domain'), '🌐 calderasdelnorte.com');
+
+  const row2027 = { name: 'aprtuzE | 📅 12DIC.E.f01.2027 Pago futuro' };
+  const row2026 = { name: 'aprtuzE | 📅 12DIC.E.f01.2026 Pago actual' };
+  assert.equal(resultYear(row2027), 2027);
+  assert.equal(isItemExcludedByYear(row2027, [2027]), true);
+  assert.equal(isItemExcludedByYear(row2026, [2027]), false);
+
+  const cfg = normalizeSearchTabConfig({ excludedYears: [2027, '2027', 1999] });
+  assert.deepEqual(cfg.excludedYears, [2027]);
+});
