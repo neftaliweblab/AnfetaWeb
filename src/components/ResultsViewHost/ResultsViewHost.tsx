@@ -247,6 +247,25 @@ export function ResultsViewHost({
   const [billingFilter, setBillingFilter] = useState<'include' | 'exclude' | 'only'>('exclude');
   const [paymentFilter, setPaymentFilter] = useState<'include' | 'exclude' | 'only'>('exclude');
   const [excludedYears, setExcludedYears] = useState<number[]>([]);
+  const [excludeYearsOpen, setExcludeYearsOpen] = useState(false);
+  const excludeYearsRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!excludeYearsOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (excludeYearsRef.current && !excludeYearsRef.current.contains(e.target as Node)) {
+        setExcludeYearsOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExcludeYearsOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [excludeYearsOpen]);
   const [activeCriteria, setActiveCriteria] = useState<ActiveSearchCriterion[]>([]);
 
   const handleGroupByChange = (val: string) => {
@@ -2780,44 +2799,91 @@ export function ResultsViewHost({
               </div>
               <span className="h-4 w-px bg-[#26354A] hidden sm:inline-block" aria-hidden="true" />
               <div
-                className="flex flex-wrap items-center gap-1"
-                role="group"
-                aria-label="Excluir años"
+                ref={excludeYearsRef}
+                className="relative"
               >
-                <span className="text-[10px] text-slate-400 font-mono px-0.5">Excluir:</span>
-                {Array.from(
-                  new Set<number>([
-                    2027,
-                    2026,
-                    ...excludedYears,
-                    ...items.map((it) => resultYear(it)).filter((y) => y >= 2020 && y <= 2039),
-                  ])
-                )
-                  .sort((a, b) => b - a)
-                  .slice(0, 5)
-                  .map((yr) => {
-                    const isExcluded = excludedYears.includes(yr);
-                    return (
-                      <button
-                        key={yr}
-                        type="button"
-                        aria-pressed={isExcluded}
-                        onClick={() =>
-                          setExcludedYears((prev) =>
-                            prev.includes(yr) ? prev.filter((y) => y !== yr) : [...prev, yr].sort((a, b) => a - b)
-                          )
-                        }
-                        className={`px-2 py-1 rounded border text-[10px] font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                          isExcluded
-                            ? "bg-rose-950/90 text-rose-200 border-rose-500/80 line-through decoration-rose-300/80"
-                            : "bg-[#141B26] text-slate-300 border-[#26354A] hover:text-white hover:border-rose-500/50"
-                        }`}
-                        title={isExcluded ? `Volver a mostrar año ${yr}` : `Ocultar resultados de ${yr}`}
-                      >
-                        {isExcluded ? `🚫 ${yr}` : yr}
-                      </button>
-                    );
-                  })}
+                <button
+                  type="button"
+                  aria-expanded={excludeYearsOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setExcludeYearsOpen((prev) => !prev)}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    excludedYears.length > 0
+                      ? "bg-rose-950/90 text-rose-200 border-rose-500/80"
+                      : "bg-[#141B26] text-slate-300 border-[#26354A] hover:text-white hover:border-rose-500/50"
+                  }`}
+                  title="Ocultar resultados de años específicos (ej. 2027)"
+                >
+                  <span>
+                    {excludedYears.length > 0
+                      ? `🚫 Sin ${excludedYears.join(", ")}`
+                      : "Excluir años"}
+                  </span>
+                  <span className="text-[9px] opacity-75">{excludeYearsOpen ? "▲" : "▾"}</span>
+                </button>
+                {excludeYearsOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Excluir años"
+                    className="absolute right-0 top-full mt-1.5 z-50 min-w-[185px] rounded-lg border border-[#26354A] bg-[#0B121B] p-2 shadow-xl space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#1E2A38] text-[10px]">
+                      <span className="font-semibold text-slate-300">Ocultar años</span>
+                      {excludedYears.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setExcludedYears([])}
+                          className="text-rose-300 hover:text-rose-200 cursor-pointer font-mono"
+                        >
+                          Limpiar
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1 max-h-48 overflow-y-auto">
+                      {Array.from(
+                        new Set<number>([
+                          2027,
+                          2026,
+                          ...excludedYears,
+                          ...items.map((it) => resultYear(it)).filter((y) => y >= 2020 && y <= 2039),
+                        ])
+                      )
+                        .sort((a, b) => b - a)
+                        .map((yr) => {
+                          const isExcluded = excludedYears.includes(yr);
+                          return (
+                            <label
+                              key={yr}
+                              className={`flex items-center justify-between gap-2 px-2 py-1 rounded text-[11px] font-mono cursor-pointer transition-colors ${
+                                isExcluded
+                                  ? "bg-rose-950/70 text-rose-200 border border-rose-500/50"
+                                  : "text-slate-300 hover:bg-[#141B26] border border-transparent"
+                              }`}
+                            >
+                              <span className="flex items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={isExcluded}
+                                  onChange={() =>
+                                    setExcludedYears((prev) =>
+                                      prev.includes(yr)
+                                        ? prev.filter((y) => y !== yr)
+                                        : [...prev, yr].sort((a, b) => a - b)
+                                    )
+                                  }
+                                  className="accent-rose-500 cursor-pointer"
+                                />
+                                <span className={isExcluded ? "line-through decoration-rose-300/80" : ""}>
+                                  {yr}
+                                </span>
+                              </span>
+                              {isExcluded && <span className="text-[9px] text-rose-300">Oculto</span>}
+                            </label>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           }
