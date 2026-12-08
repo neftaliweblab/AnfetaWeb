@@ -2199,6 +2199,27 @@ export function ResultsViewHost({
           />
   );
 
+  const handleSelectScope = (scope: string) => {
+    setSelectedScope(scope);
+    const scopeLow = String(scope || '').toLowerCase();
+    if (scopeLow === 'zpagar' && paymentFilter === 'exclude') setPaymentFilter('only');
+    else if (scopeLow === 'zcobrar' && billingFilter === 'exclude') setBillingFilter('only');
+    else if (scopeLow === 'bdzu' || (scopeLow.startsWith('base:') && (scopeLow.includes('cobrar') || scopeLow.includes('pagar') || scopeLow.includes('bdzu')))) {
+      if (billingFilter === 'exclude') setBillingFilter('include');
+      if (paymentFilter === 'exclude') setPaymentFilter('include');
+    }
+    focusSearch();
+    if (scope === "Plantillas") {
+      setResultPerson("__all__");
+    }
+    const userTags = Object.values(PERSON_ALIASES).flat().map(a => a.toLowerCase());
+    if (scope === "Plantillas" && /^(?:eed|ed)?11$/.test(query.trim().toLowerCase())) {
+      handleQueryChange("");
+    } else if (userTags.includes(query.trim().toLowerCase())) {
+      handleQueryChange("");
+    }
+  };
+
   return (
     <div
       ref={resultsRoot}
@@ -2209,26 +2230,7 @@ export function ResultsViewHost({
       {/* FRANJA B: Fuentes y Accesos */}
       <ScopePillsRow
         selectedScope={selectedScope}
-        onSelectScope={(scope) => {
-          setSelectedScope(scope);
-          const scopeLow = String(scope || '').toLowerCase();
-          if (scopeLow === 'zpagar' && paymentFilter === 'exclude') setPaymentFilter('only');
-          else if (scopeLow === 'zcobrar' && billingFilter === 'exclude') setBillingFilter('only');
-          else if (scopeLow === 'bdzu' || (scopeLow.startsWith('base:') && (scopeLow.includes('cobrar') || scopeLow.includes('pagar') || scopeLow.includes('bdzu')))) {
-            if (billingFilter === 'exclude') setBillingFilter('include');
-            if (paymentFilter === 'exclude') setPaymentFilter('include');
-          }
-          focusSearch();
-          if (scope === "Plantillas") {
-            setResultPerson("__all__");
-          }
-          const userTags = Object.values(PERSON_ALIASES).flat().map(a => a.toLowerCase());
-          if (scope === "Plantillas" && /^(?:eed|ed)?11$/.test(query.trim().toLowerCase())) {
-            handleQueryChange("");
-          } else if (userTags.includes(query.trim().toLowerCase())) {
-            handleQueryChange("");
-          }
-        }}
+        onSelectScope={handleSelectScope}
         filterFavorites={filterFavorites}
         onToggleFavorites={() => setFilterFavorites(!filterFavorites)}
         onOpenSettings={onOpenSettings}
@@ -2496,7 +2498,13 @@ export function ResultsViewHost({
         <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-2 py-1 bg-[#0B0F15]">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <PersistentSearchAccess onSearch={openPersonSearch} currentUser={currentUser}/>
+              <PersistentSearchAccess
+                onSearch={openPersonSearch}
+                currentUser={currentUser}
+                selectedScope={selectedScope}
+                onSelectScope={handleSelectScope}
+                dominantScope={query.trim() && deferredQuery === query ? computeDominantLocation(filteredItems) : null}
+              />
               {query.includes("folder:") && (
                 <div className="flex items-center gap-1.5 text-xs bg-[#161F2C] border border-[#223848] px-2 py-0.5 rounded text-amber-300">
                   <FolderOpen className="w-3.5 h-3.5 text-[#F59E0B]" />

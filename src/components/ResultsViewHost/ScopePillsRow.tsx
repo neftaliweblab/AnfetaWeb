@@ -4,6 +4,7 @@ import {createPortal} from "react-dom";
 import React, { useState, useRef, useEffect } from "react";
 import { Star, Globe, Folder, FileText, Database, Search, Layers, ChevronDown, LayoutGrid, Plus, X } from "lucide-react";
 import type { FinanceFlow } from "@/lib/visualTitleParser";
+import { NotionQuickAccessChips } from "@/components/NotionQuickAccessChips";
 
 interface ScopePillsRowProps {
   selectedScope: string;
@@ -37,13 +38,13 @@ const SOURCE_SCOPES: ScopeItem[] = [
 ];
 
 // 2. Bases de datos reales (identificadas con BD)
-const DATABASE_SCOPES: ScopeItem[] = [
-  { id: "Revisiones", label: "Revisiones", category: "database", icon: Database, badge: "BD", tooltip: "Base real Revisiones · conserva la búsqueda y los filtros activos" },
-  { id: "BDzU", label: "BDzU", category: "database", icon: Database, badge: "BD", tooltip: "Base real BDzU (Ingresos y Egresos) · conserva la búsqueda y los filtros activos" },
-  { id: "zClientes", label: "Clientes", category: "database", icon: Database, badge: "BD", tooltip: "Base real Clientes · conserva la búsqueda y los filtros activos" },
-  { id: "zDominios", label: "Dominios", category: "database", icon: Database, badge: "BD", tooltip: "Base real Dominios · sitios web y servidores" },
-  { id: "zProyectos", label: "zProyectos", category: "database", icon: Database, badge: "BD", tooltip: "Base real de Catálogo de Programas y Proyectos" },
-  { id: "zCorreos", label: "zCorreos", category: "database", icon: Database, badge: "BD", tooltip: "Base real de Cuentas y Accesos" },
+export const DATABASE_SCOPES: ScopeItem[] = [
+  { id: "Revisiones", label: "Revisiones", category: "database", icon: Database, badge: "BD", tooltip: "Filtrar búsqueda en Revisiones · conserva el texto y filtros activos" },
+  { id: "BDzU", label: "BDzU", category: "database", icon: Database, badge: "BD", tooltip: "Filtrar búsqueda en BDzU (Ingresos y Egresos)" },
+  { id: "zClientes", label: "Clientes", category: "database", icon: Database, badge: "BD", tooltip: "Filtrar búsqueda en Clientes" },
+  { id: "zDominios", label: "Dominios", category: "database", icon: Database, badge: "BD", tooltip: "Filtrar búsqueda en Dominios" },
+  { id: "zProyectos", label: "Proyectos", category: "database", icon: Database, badge: "BD", tooltip: "Filtrar búsqueda en Programas y Proyectos" },
+  { id: "zCorreos", label: "Correos", category: "database", icon: Database, badge: "BD", tooltip: "Filtrar búsqueda en Cuentas y Accesos" },
 ];
 
 // 3. Búsquedas especiales dentro de bases (identificadas con FILTRO)
@@ -240,8 +241,8 @@ export function ScopePillsRow({
 
         <div className="h-4 w-px bg-[#26354A] mx-0.5 shrink-0" />
 
-        {/* 2. Bases Reales (BD) */}
-        {DATABASE_SCOPES.slice(0, 4).map(renderScopeButton)}
+        {/* 2. Accesos directos a páginas de Bases en Notion */}
+        <NotionQuickAccessChips includeBases includeViews={false} compact />
 
         <div className="h-4 w-px bg-[#26354A] mx-0.5 shrink-0" />
 

@@ -2,12 +2,26 @@
 import React, { useState, useEffect } from 'react';
 import { ACTIVITY_TAGS, buildPersonWorkQuery } from '@/services/activityTags';
 import { NotionQuickAccessChips } from '@/components/NotionQuickAccessChips';
+import { DATABASE_SCOPES } from './ScopePillsRow';
+import { Database } from 'lucide-react';
 
 export function personWorkQuery(person: string, priorities = ['00', '11', '22', '33'], includeReview = true) {
   return buildPersonWorkQuery(person, priorities, includeReview);
 }
 
-export function PersistentSearchAccess({ onSearch, currentUser = '' }: { onSearch: (query: string) => void; currentUser?: string }) {
+export function PersistentSearchAccess({
+  onSearch,
+  currentUser = '',
+  selectedScope = 'Notion',
+  onSelectScope,
+  dominantScope = null,
+}: {
+  onSearch: (query: string) => void;
+  currentUser?: string;
+  selectedScope?: string;
+  onSelectScope?: (scope: string) => void;
+  dominantScope?: { scopeId?: string; label: string; count: number; share: number } | null;
+}) {
   const defaults = { priorities: ['00', '11', '22', '33'], includeReview: true };
   const [selection, setSelection] = useState(defaults);
 
@@ -84,8 +98,56 @@ export function PersistentSearchAccess({ onSearch, currentUser = '' }: { onSearc
         </button>
       ))}
 
-      {/* Accesos rápidos a Bases y Vistas de Notion en formato de CHIPS */}
-      <NotionQuickAccessChips />
+      {/* Filtros rápidos de Bases (BD) para filtrar resultados sin salir */}
+      {onSelectScope && (
+        <div
+          className="flex flex-wrap items-center gap-1 pl-1 ml-0.5 border-l border-slate-800"
+          role="group"
+          aria-label="Filtrar por base de datos"
+        >
+          <span className="text-[10px] text-slate-500 font-medium hidden xl:inline">Filtrar BD:</span>
+          {DATABASE_SCOPES.map((item) => {
+            const isSelected = selectedScope === item.id;
+            const isDominant = Boolean(!isSelected && dominantScope?.scopeId && dominantScope.scopeId === item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => onSelectScope(isSelected ? 'Notion' : item.id)}
+                title={isSelected ? `Quitar filtro de ${item.label}` : item.tooltip}
+                className={`flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  isSelected
+                    ? 'bg-[#0284C7] border-[#38BDF8] text-white font-bold shadow-[0_0_8px_rgba(2,132,199,0.4)]'
+                    : isDominant
+                    ? 'bg-[#082436] border-cyan-400/80 text-[#E0F2FE] hover:bg-[#0D354D]'
+                    : 'border-[#26354A] bg-[#161F2C] text-[#E2E8F0] hover:bg-[#1E293B] hover:border-cyan-500/60'
+                }`}
+              >
+                <Database className={`w-2.5 h-2.5 shrink-0 ${isSelected ? 'text-white' : 'text-cyan-400'}`} />
+                <span>{item.label}</span>
+                {isDominant && dominantScope && (
+                  <span className="px-1 py-0.2 rounded font-mono font-bold text-[8.5px] bg-[#061A26] text-[#7DD3FC] border border-cyan-400/50">
+                    {dominantScope.share}%
+                  </span>
+                )}
+                <span
+                  className={`rounded px-1 py-0.2 text-[8px] font-bold border ${
+                    isSelected
+                      ? 'bg-white/25 text-white border-white/40'
+                      : 'bg-cyan-950 text-cyan-300 border-cyan-500/50'
+                  }`}
+                >
+                  BD
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Accesos rápidos a Vistas de Notion */}
+      <NotionQuickAccessChips includeBases={false} includeViews />
     </div>
   );
 }

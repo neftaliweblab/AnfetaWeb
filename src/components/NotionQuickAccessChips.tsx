@@ -36,38 +36,49 @@ export function useNotionBaseLinks(): NotionBaseLinkEntry[] {
   return bases;
 }
 
-export function NotionQuickAccessChips({ compact = false }: { compact?: boolean }) {
+export function NotionQuickAccessChips({
+  compact = false,
+  includeBases = true,
+  includeViews = true,
+}: {
+  compact?: boolean;
+  includeBases?: boolean;
+  includeViews?: boolean;
+}) {
   const bases = useNotionBaseLinks();
 
   return (
     <>
-      <div
-        className="flex flex-wrap items-center gap-1 pl-1 ml-0.5 border-l border-slate-800"
-        title="Bases originales de Notion"
-      >
-        <span className="text-[10px] text-slate-500 font-medium hidden xl:inline">Bases:</span>
-        {bases.map((base) => (
-          <button
-            key={base.id}
-            type="button"
-            onClick={() => openNotionPage(base.url)}
-            title={`Abrir base original «${base.name}» en Notion`}
-            className="flex items-center gap-1 rounded border border-cyan-900/80 bg-cyan-950/40 hover:bg-cyan-900/60 hover:border-cyan-400 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer shadow-sm"
-          >
-            <Database className="w-2.5 h-2.5 text-cyan-400 shrink-0" />
-            <span>{base.name}</span>
-            <span className="rounded bg-cyan-900/90 px-1 py-0.2 text-[8px] font-bold text-cyan-300 border border-cyan-700/60">
-              BD
-            </span>
-          </button>
-        ))}
-      </div>
+      {includeBases && (
+        <div
+          className="flex items-center gap-1 pl-1 ml-0.5 border-l border-slate-800 shrink-0"
+          title="Abrir bases originales en Notion"
+        >
+          {!compact && <span className="text-[10px] text-slate-500 font-medium hidden xl:inline">Bases:</span>}
+          {bases.map((base) => (
+            <button
+              key={base.id}
+              type="button"
+              onClick={() => openNotionPage(base.url)}
+              title={`Abrir página de «${base.name}» en Notion`}
+              className="flex items-center gap-1 rounded border border-cyan-900/80 bg-cyan-950/40 hover:bg-cyan-900/60 hover:border-cyan-400 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer shadow-sm whitespace-nowrap"
+            >
+              <Database className="w-2.5 h-2.5 text-cyan-400 shrink-0" />
+              <span>{base.name}</span>
+              <span className="rounded bg-cyan-900/90 px-1 py-0.2 text-[8px] font-bold text-cyan-300 border border-cyan-700/60">
+                BD
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
-      <div
-        className="flex flex-wrap items-center gap-1 pl-1 ml-0.5 border-l border-slate-800"
-        title="Vistas rápidas de Notion (vvist)"
-      >
-        <span className="text-[10px] text-slate-500 font-medium hidden xl:inline">Vistas:</span>
+      {includeViews && (
+        <div
+          className="flex flex-wrap items-center gap-1 pl-1 ml-0.5 border-l border-slate-800"
+          title="Vistas rápidas de Notion (vvist)"
+        >
+          <span className="text-[10px] text-slate-500 font-medium hidden xl:inline">Vistas:</span>
         {NOTION_VIEWS.map((view) => {
           const isReady = view.status === 'ready' && Boolean(view.url);
           return (
@@ -99,7 +110,8 @@ export function NotionQuickAccessChips({ compact = false }: { compact?: boolean 
             </button>
           );
         })}
-      </div>
+        </div>
+      )}
     </>
   );
 }
