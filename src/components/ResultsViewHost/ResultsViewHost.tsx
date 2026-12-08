@@ -2515,7 +2515,7 @@ export function ResultsViewHost({
                 </button>
               )}
             </div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-start sm:justify-end gap-1.5 sm:gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => setIsResponseCleanupOpen(true)}
@@ -2693,10 +2693,10 @@ export function ResultsViewHost({
           </div>
 <ResultsVirtualTable
           headerActions={
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
               <CompactSearchAccess isOpen={isFiltersOpen} onOpenFilters={() => setIsFiltersOpen((prev) => !prev)} />
               <div
-                className="flex flex-wrap items-center gap-1"
+                className="flex flex-wrap items-center gap-1 min-w-0"
                 role="group"
                 aria-label="Agrupación rápida"
               >
@@ -2729,7 +2729,8 @@ export function ResultsViewHost({
                   );
                 })}
               </div>
-              <span className="h-4 w-px bg-[#26354A] hidden sm:inline-block" aria-hidden="true" />
+              <span className="h-4 w-px bg-[#26354A] hidden md:inline-block" aria-hidden="true" />
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <div
                 className="flex flex-wrap items-center gap-1"
                 role="group"
@@ -2825,7 +2826,7 @@ export function ResultsViewHost({
                   <div
                     role="menu"
                     aria-label="Excluir años"
-                    className="absolute right-0 top-full mt-1.5 z-50 min-w-[185px] rounded-lg border border-[#26354A] bg-[#0B121B] p-2 shadow-xl space-y-1.5"
+                    className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 z-50 min-w-[185px] max-w-[90vw] rounded-lg border border-[#26354A] bg-[#0B121B] p-2 shadow-xl space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#1E2A38] text-[10px]">
                       <span className="font-semibold text-slate-300">Ocultar años</span>
@@ -2884,6 +2885,7 @@ export function ResultsViewHost({
                     </div>
                   </div>
                 )}
+              </div>
               </div>
             </div>
           }

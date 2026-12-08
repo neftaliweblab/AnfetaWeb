@@ -1657,9 +1657,9 @@ function ResultsVirtualTableComponent({
         </div>
       )}
       {/* Subheader de Agrupación rápida y Estadísticas */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-[#121822] border-b border-[#1E2836] text-[10.5px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-2 sm:px-3 py-1.5 bg-[#121822] border-b border-[#1E2836] text-[10.5px] min-w-0">
         {headerActions}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 max-w-full">
           {groupedItems && groupedItems.length > 0 && (() => {
             const visibleCollapsedGroupsCount = groupedItems.filter((g) => collapsedGroups.has(g.key)).length;
             const allGroupsCollapsed = visibleCollapsedGroupsCount === groupedItems.length;
@@ -1686,10 +1686,10 @@ function ResultsVirtualTableComponent({
               </>
             );
           })()}
-          <button type="button" disabled={!items.length||allVisibleExpanded} onClick={()=>setExpandedRowIds(new Set(items.map(item=>item.id)))} className="rounded border border-cyan-800 px-2 py-1 text-[10px] text-cyan-300 disabled:opacity-40" title="Desplegar las actividades de esta página; el contenido carga al acercarse">Desplegar todas</button>
-          <button type="button" disabled={!visibleExpandedCount} onClick={()=>setExpandedRowIds(new Set())} className="rounded border border-slate-700 px-2 py-1 text-[10px] text-slate-300 disabled:opacity-40">Contraer todas</button>
-          <span className="text-[10px] text-slate-400" aria-live="polite">{visibleExpandedCount}/{items.length} abiertas</span>
-          <span className="text-[#94A3B8] font-mono">{items.length} páginas</span>
+          <button type="button" disabled={!items.length||allVisibleExpanded} onClick={()=>setExpandedRowIds(new Set(items.map(item=>item.id)))} className="rounded border border-cyan-800 px-2 py-1 text-[10px] text-cyan-300 disabled:opacity-40 whitespace-nowrap cursor-pointer" title="Desplegar las actividades de esta página; el contenido carga al acercarse">Desplegar todas</button>
+          <button type="button" disabled={!visibleExpandedCount} onClick={()=>setExpandedRowIds(new Set())} className="rounded border border-slate-700 px-2 py-1 text-[10px] text-slate-300 disabled:opacity-40 whitespace-nowrap cursor-pointer">Contraer todas</button>
+          <span className="text-[10px] text-slate-400 whitespace-nowrap" aria-live="polite">{visibleExpandedCount}/{items.length} abiertas</span>
+          <span className="text-[#94A3B8] font-mono whitespace-nowrap">{items.length} páginas</span>
           {selectedIds.size > 0 && (
             <span className="text-[#38BDF8] font-semibold text-[10px]">
               ({selectedIds.size} seleccionada{selectedIds.size > 1 ? "s" : ""})
@@ -1842,7 +1842,7 @@ function ResultsVirtualTableComponent({
               style={{ width: `${colWidths.status}px` }}
               className="shrink-0 px-1 relative flex items-center justify-between group/col gap-1"
             >
-              <select aria-label="Filtrar por estado de actualización" title="Filtrar todos los resultados por estado" value={statusFilter} onChange={e=>onStatusFilterChange?.(e.target.value)} className="min-w-0 flex-1 cursor-pointer rounded border border-slate-700 bg-[#101720] px-1 py-0.5 text-center text-[10px] text-cyan-200">{RESULT_STATUS_FILTERS.map(([value,label])=><option key={value} value={value}>{label}{statusCounts[value]!==undefined?` (${statusCounts[value]})`:''}</option>)}</select>
+              <select aria-label="Filtrar por estado de actualización" title="Filtrar todos los resultados por estado" value={statusFilter} onChange={e=>onStatusFilterChange?.(e.target.value)} className="min-w-0 flex-1 truncate cursor-pointer rounded border border-slate-700 bg-[#101720] px-1 py-0.5 text-center text-[10px] text-cyan-200">{RESULT_STATUS_FILTERS.map(([value,label])=><option key={value} value={value}>{label}{statusCounts[value]!==undefined?` (${statusCounts[value]})`:''}</option>)}</select>
               <div className="flex items-center shrink-0">
                 {onToggleCol && (
                   <button
