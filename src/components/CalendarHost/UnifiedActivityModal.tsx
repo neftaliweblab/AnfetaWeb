@@ -139,10 +139,28 @@ export function UnifiedActivityModal({
     return "medium";
   });
 
+  // Custom user-resized dimensions persisted in localStorage
+  const [customSize, setCustomSize] = useState<{ w: number; h: number } | null>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem("anfeta_preview_custom_size");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Number(parsed?.w) >= 340 && Number(parsed?.h) >= 280) {
+            return { w: Number(parsed.w), h: Number(parsed.h) };
+          }
+        }
+      } catch {}
+    }
+    return null;
+  });
+
   const handleSizeChange = (newSize: ModalSize) => {
     setSize(newSize);
+    setCustomSize(null);
     try {
       localStorage.setItem("anfeta_preview_size", newSize);
+      localStorage.removeItem("anfeta_preview_custom_size");
     } catch {}
   };
 
@@ -160,6 +178,9 @@ export function UnifiedActivityModal({
 
   const expectedWidth = useMemo(() => {
     if (isNarrowScreen) return Math.max(280, viewport.w - 16);
+    if (customSize) {
+      return Math.min(Math.max(360, Math.round(customSize.w)), Math.max(300, viewport.w - 16));
+    }
     const desired = effectiveHorizontal
       ? size === "small"
         ? 680
@@ -176,14 +197,17 @@ export function UnifiedActivityModal({
       ? 800
       : 500;
     return Math.min(desired, Math.max(300, viewport.w - 20));
-  }, [isNarrowScreen, viewport.w, effectiveHorizontal, size]);
+  }, [isNarrowScreen, viewport.w, effectiveHorizontal, size, customSize]);
 
   const preferredMaxHeight = useMemo(() => {
     if (isNarrowScreen) return Math.max(260, viewport.h - 16);
+    if (customSize) {
+      return Math.min(Math.max(300, Math.round(customSize.h)), Math.max(280, viewport.h - 16));
+    }
     const ratio = effectiveHorizontal ? 0.80 : 0.82;
     const cap = effectiveHorizontal ? 660 : 720;
     return Math.min(cap, Math.max(300, Math.round(viewport.h * ratio)));
-  }, [isNarrowScreen, viewport.h, effectiveHorizontal]);
+  }, [isNarrowScreen, viewport.h, effectiveHorizontal, customSize]);
 
   const handleToggleOrientation = (next: ModalOrientation) => {
     const saved = saveModalPositionConfig({ orientation: next });
@@ -872,12 +896,96 @@ export function UnifiedActivityModal({
     Math.min(preferredMaxHeight, viewport.h - activeTop - 12)
   );
 
+  const resizeDrag = useRef<{
+    edge: "r" | "l" | "b" | "br";
+    startX: number;
+    startY: number;
+    startW: number;
+    startH: number;
+    startLeft: number;
+    latest: { w: number; h: number } | null;
+  } | null>(null);
+
+  const handleResizePointerDown = (edge: "r" | "l" | "b" | "br") => (e: React.PointerEvent) => {
+    if (isNarrowScreen) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const rect = modalRef.current?.getBoundingClientRect();
+    resizeDrag.current = {
+      edge,
+      startX: e.clientX,
+      startY: e.clientY,
+      startW: rect?.width || expectedWidth,
+      startH: rect?.height || computedMaxHeight,
+      startLeft: activeLeft,
+      latest: null,
+    };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const handleResizePointerMove = (e: React.PointerEvent) => {
+    const st = resizeDrag.current;
+    if (!st) return;
+    const dx = e.clientX - st.startX;
+    const dy = e.clientY - st.startY;
+    let nextW = st.startW;
+    let nextH = st.startH;
+    if (st.edge === "r" || st.edge === "br") {
+      nextW = Math.min(viewport.w - st.startLeft - 8, Math.max(360, st.startW + dx));
+    } else if (st.edge === "l") {
+      const maxExpandLeft = st.startLeft - 8;
+      const clampedDx = Math.max(-maxExpandLeft, Math.min(st.startW - 360, dx));
+      nextW = st.startW - clampedDx;
+      hasManuallyMoved.current = true;
+      setPosition((prev) => ({ ...prev, x: Math.round(st.startLeft + clampedDx) }));
+    }
+    if (st.edge === "b" || st.edge === "br") {
+      nextH = Math.min(viewport.h - activeTop - 8, Math.max(300, st.startH + dy));
+    }
+    const rounded = { w: Math.round(nextW), h: Math.round(nextH) };
+    st.latest = rounded;
+    setCustomSize(rounded);
+  };
+
+  const handleResizePointerUp = (e: React.PointerEvent) => {
+    const st = resizeDrag.current;
+    if (!st) return;
+    if (st.latest) {
+      try {
+        localStorage.setItem("anfeta_preview_custom_size", JSON.stringify(st.latest));
+      } catch {}
+    }
+    resizeDrag.current = null;
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {}
+  };
+
+  const handleToggleMaximize = () => {
+    const isMax = Boolean(customSize && customSize.w >= viewport.w - 40 && customSize.h >= viewport.h - 40);
+    if (isMax) {
+      setCustomSize(null);
+      try {
+        localStorage.removeItem("anfeta_preview_custom_size");
+      } catch {}
+      return;
+    }
+    const next = { w: Math.max(420, viewport.w - 24), h: Math.max(360, viewport.h - 24) };
+    hasManuallyMoved.current = true;
+    setPosition({ x: 12, y: 12 });
+    setCustomSize(next);
+    try {
+      localStorage.setItem("anfeta_preview_custom_size", JSON.stringify(next));
+    } catch {}
+  };
+
   const stylePos: React.CSSProperties = {
     top: `${activeTop}px`,
     left: `${activeLeft}px`,
     width: `${expectedWidth}px`,
     maxWidth: "calc(100vw - 16px)",
     maxHeight: `${computedMaxHeight}px`,
+    ...(customSize && !isNarrowScreen ? { height: `${computedMaxHeight}px` } : {}),
   };
 
   const modalContent = (
@@ -977,7 +1085,7 @@ export function UnifiedActivityModal({
               </div>
             )}
 
-            {/* Size Selector S / M / L / XL */}
+            {/* Size Selector S / M / L / XL + Max */}
             {!isNarrowScreen && (
               <div className="flex items-center rounded border border-[#253549] bg-[#0E1520] p-0.5 text-[9.5px] font-mono">
                 {(["small", "medium", "large", "xl"] as const).map((sz) => (
@@ -987,7 +1095,7 @@ export function UnifiedActivityModal({
                     onClick={() => handleSizeChange(sz)}
                     title={`Tamaño ${sz === "small" ? "S (Compacto)" : sz === "large" ? "L (Grande)" : sz === "xl" ? "XL (Extra)" : "M (Normal)"}`}
                     className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
-                      size === sz
+                      !customSize && size === sz
                         ? "bg-[#0C4A6E] text-[#38BDF8] font-bold"
                         : "text-slate-400 hover:text-slate-200"
                     }`}
@@ -995,6 +1103,18 @@ export function UnifiedActivityModal({
                     {sz === "small" ? "S" : sz === "large" ? "L" : sz === "xl" ? "XL" : "M"}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={handleToggleMaximize}
+                  title="Expandir / restaurar ventana al máximo"
+                  className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                    customSize && customSize.w >= viewport.w - 40
+                      ? "bg-[#0C4A6E] text-[#38BDF8] font-bold"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  ⤢
+                </button>
               </div>
             )}
 
@@ -2357,6 +2477,42 @@ export function UnifiedActivityModal({
             </button>
           </div>
         </div>
+        {!isNarrowScreen && (
+          <>
+            <div
+              onPointerDown={handleResizePointerDown("l")}
+              onPointerMove={handleResizePointerMove}
+              onPointerUp={handleResizePointerUp}
+              title="Arrastra para estirar el borde izquierdo"
+              className="absolute left-0 top-10 bottom-3 w-1.5 cursor-ew-resize hover:bg-cyan-400/25 transition-colors z-20"
+            />
+            <div
+              onPointerDown={handleResizePointerDown("r")}
+              onPointerMove={handleResizePointerMove}
+              onPointerUp={handleResizePointerUp}
+              title="Arrastra para estirar el borde derecho"
+              className="absolute right-0 top-10 bottom-3 w-1.5 cursor-ew-resize hover:bg-cyan-400/25 transition-colors z-20"
+            />
+            <div
+              onPointerDown={handleResizePointerDown("b")}
+              onPointerMove={handleResizePointerMove}
+              onPointerUp={handleResizePointerUp}
+              title="Arrastra para estirar hacia abajo"
+              className="absolute left-3 right-3 bottom-0 h-1.5 cursor-ns-resize hover:bg-cyan-400/25 transition-colors z-20"
+            />
+            <div
+              onPointerDown={handleResizePointerDown("br")}
+              onPointerMove={handleResizePointerMove}
+              onPointerUp={handleResizePointerUp}
+              title="Arrastra para estirar y agrandar la ventana"
+              className="absolute right-0.5 bottom-0.5 w-4 h-4 cursor-nwse-resize flex items-end justify-end p-0.5 text-slate-400 hover:text-cyan-300 z-30 select-none"
+            >
+              <svg viewBox="0 0 12 12" className="w-3 h-3" aria-hidden="true">
+                <path d="M11 3L3 11M11 7L7 11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Return to Owner Modal if active */}
