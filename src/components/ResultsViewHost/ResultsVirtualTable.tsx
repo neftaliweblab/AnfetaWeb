@@ -727,7 +727,15 @@ function ResultsVirtualTableComponent({
           data-full-match={!upcoming && isFullMatch(item, searchQuery)}
           tabIndex={-1}
           aria-label={item.name}
-          onClick={() => onSelect(item)}
+          onClick={(e) => {
+            if ((e.ctrlKey || e.metaKey) && !(e.target as Element).closest("button,input,select,textarea,a")) {
+              e.preventDefault();
+              e.stopPropagation();
+              (onOpenExternal || onDoubleClick)(item);
+              return;
+            }
+            onSelect(item);
+          }}
           onDoubleClick={e=>{if((e.target as Element).closest('button,input,select,textarea,a'))return;onDoubleClick(item);}}
           onContextMenu={(e) => {
             e.preventDefault();
@@ -1232,7 +1240,15 @@ function ResultsVirtualTableComponent({
         data-full-match={!upcoming && isFullMatch(item, searchQuery)}
         tabIndex={-1}
         aria-label={item.name}
-        onClick={() => onSelect(item)}
+        onClick={(e) => {
+          if ((e.ctrlKey || e.metaKey) && !(e.target as Element).closest("button,input,select,textarea,a")) {
+            e.preventDefault();
+            e.stopPropagation();
+            (onOpenExternal || onDoubleClick)(item);
+            return;
+          }
+          onSelect(item);
+        }}
         onDoubleClick={e=>{if((e.target as Element).closest('button,input,select,textarea,a'))return;onDoubleClick(item);}}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -2610,6 +2626,7 @@ function ResultsVirtualTableComponent({
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-[#64748B]" />
                   <span>Abrir en Notion (respaldo) ↗</span>
+                  <span className="ml-auto text-[9px] font-mono text-slate-400">Ctrl+Clic</span>
                 </button>
 
                 {/* 2.5 Grupo de WhatsApp detectado automáticamente */}
