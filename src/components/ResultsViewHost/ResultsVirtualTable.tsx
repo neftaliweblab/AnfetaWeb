@@ -1656,12 +1656,9 @@ function ResultsVirtualTableComponent({
           <span className="text-xs text-[#93C5FD]">Se guardarán en la carpeta activa</span>
         </div>
       )}
-      {/* Subheader de Ruta y Estadísticas */}
+      {/* Subheader de Agrupación rápida y Estadísticas */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-[#121822] border-b border-[#1E2836] text-[10.5px]">
         {headerActions}
-        <span className="text-[#64748B] font-mono truncate">
-          Ruta / Base: {formatNotionSourceDisplayName(items[0]?.sourceName) || "Sin resultados"}
-        </span>
         <div className="flex items-center gap-2">
           {groupedItems && groupedItems.length > 0 && (() => {
             const visibleCollapsedGroupsCount = groupedItems.filter((g) => collapsedGroups.has(g.key)).length;

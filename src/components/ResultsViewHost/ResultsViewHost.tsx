@@ -2680,6 +2680,10 @@ export function ResultsViewHost({
                   { value: "none", label: "Sin agrupar" },
                   { value: "domain", label: "Dominio" },
                   { value: "project_type", label: "Tipo / área" },
+                  { value: "person", label: "Responsable" },
+                  { value: "status", label: "Estado" },
+                  { value: "month", label: "Mes" },
+                  { value: "database", label: "Base" },
                 ] as const).map((opt) => {
                   const active = opt.value === "none" ? !groupBy || groupBy === "none" : groupBy === opt.value;
                   return (
