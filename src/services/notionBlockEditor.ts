@@ -8,20 +8,40 @@ const clean=(id:string)=>id.replace(/-/g,'').toLowerCase();
 const valid=(id:unknown):id is string=>typeof id==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(id);
 function version(block:any){return createHash('sha256').update(JSON.stringify([block.id,block.type,block.last_edited_time,block[block.type]])).digest('hex');}
 function protectedBlock(block:any){const text=(block[block.type]?.rich_text||[]).map(textRunValue).join('');return block.archived||block.in_trash||block.type==='synced_block'||/\[anfeta_|datos internos de anfeta/i.test(text);}
-async function authorizedBlock(settings:any,actor:string,pageId:string,blockId:string){
+async function authorizedBlock(
+ settings:any,
+ actor:string,
+ pageId:string,
+ blockId:string,
+ options?:{pageVerified?:boolean;verifiedParents?:Set<string>}
+){
  if(!valid(pageId)||!valid(blockId))throw new Error('Página o bloque de Notion inválido.');
- await assertChecklistAccess(settings,actor,pageId);
+ if(!options?.pageVerified)await assertChecklistAccess(settings,actor,pageId);
  const block=await notionRequest(settings,'blocks/'+blockId);
- let cursor=block;const seen=new Set<string>();
+ let cursor=block;const seen=new Set<string>();const ancestors:string[]=[];
  for(let depth=0;depth<64;depth++){
-  if(!cursor?.id||seen.has(clean(cursor.id)))throw new Error('No se pudo comprobar la ubicación del bloque.');
-  seen.add(clean(cursor.id));
+  const cursorId=clean(cursor?.id);
+  if(!cursor?.id||seen.has(cursorId))throw new Error('No se pudo comprobar la ubicación del bloque.');
+  seen.add(cursorId);
+  if(depth>0){
+   if(options?.verifiedParents?.has(cursorId)){
+    for(const id of ancestors)options.verifiedParents.add(id);
+    blockTextRuns(block);return block;
+   }
+   ancestors.push(cursorId);
+  }
   if(protectedBlock(cursor))throw new Error('Los bloques sincronizados, archivados y datos internos de ANFETA están protegidos.');
   if(cursor.parent?.type==='page_id'){
    if(clean(cursor.parent.page_id)!==clean(pageId))throw new Error('El bloque no pertenece a esta actividad.');
+   if(options?.verifiedParents)for(const id of ancestors)options.verifiedParents.add(id);
    blockTextRuns(block);return block;
   }
   if(cursor.parent?.type!=='block_id'||!valid(cursor.parent.block_id))throw new Error('El bloque no pertenece a esta actividad.');
+  const parentId=clean(cursor.parent.block_id);
+  if(options?.verifiedParents?.has(parentId)){
+   for(const id of ancestors)options.verifiedParents.add(id);
+   blockTextRuns(block);return block;
+  }
   cursor=await notionRequest(settings,'blocks/'+cursor.parent.block_id);
  }
  throw new Error('La rama del bloque es demasiado profunda.');
@@ -70,13 +90,21 @@ export async function updateChecklistBlocksPlannedDate(
   updates: Array<{ blockId: string; plannedDate: string | null }>
 ) {
   if (!valid(pageId)) throw new Error('Página de Notion inválida.');
+  if (!Array.isArray(updates) || updates.length === 0) {
+    throw new Error('No se recibieron checks válidos para programar.');
+  }
+  await assertChecklistAccess(settings, actor, pageId);
+  const verifiedParents = new Set<string>();
   for (const u of updates) {
     if (!valid(u.blockId)) throw new Error('Bloque de checklist inválido.');
     const key = settings.notionToken + ':plan:' + u.blockId;
     if (writes.has(key)) throw new Error('Se está guardando la fecha de ese check; espera un momento.');
     writes.add(key);
     try {
-      const block = await authorizedBlock(settings, actor, pageId, u.blockId);
+      const block = await authorizedBlock(settings, actor, pageId, u.blockId, {
+        pageVerified: true,
+        verifiedParents,
+      });
       if (block.type !== 'to_do') throw new Error('Solo se puede asignar fecha a bloques de check (to_do).');
       const nextRuns = applyChecklistDateToRuns(block.to_do?.rich_text || [], u.plannedDate);
       const saved = await notionRequest(settings, 'blocks/' + block.id, 'PATCH', { to_do: { rich_text: nextRuns } });

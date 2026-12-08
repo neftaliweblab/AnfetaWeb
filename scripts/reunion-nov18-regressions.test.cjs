@@ -635,3 +635,96 @@ test('15) Debates de Notion: firmas de autor, extracción de @menciones (@iisai@
   assert.match(debatesSrc, /toggleAudioRecording/);
   assert.match(debatesSrc, /onPaste=\{handlePaste\}/);
 });
+
+test('16) Checklist dentro de desplegables: cache de padre en toggle, rich_text y errores visibles al fallar Notion', async () => {
+  const { applyChecklistDateToRuns } = require(root + '/src/lib/checklistBlockDates.ts');
+  const { updateChecklistBlocksPlannedDate } = require(root + '/src/services/notionBlockEditor.ts');
+
+  const runs = [
+    { type: 'text', text: { content: 'Solicitar ' }, annotations: { bold: true } },
+    { type: 'text', text: { content: 'redes', link: { url: 'https://jdexcavations.com' } } },
+  ];
+  const withDate = applyChecklistDateToRuns(runs, '2026-12-08');
+  assert.equal(withDate[withDate.length - 1].text.content, ' [2026-12-08]');
+  assert.equal(withDate[1].text.link.url, 'https://jdexcavations.com');
+
+  const pageId = '42fabd7d91b781bab2bce767176998c4';
+  const toggleId = '11111111111111111111111111111111';
+  const todo1 = '22222222222222222222222222222221';
+  const todo2 = '22222222222222222222222222222222';
+  const settings = { notionToken: 'secret_test_token' };
+
+  const calls = [];
+  const origFetch = global.fetch;
+  global.fetch = async (url, init = {}) => {
+    const method = init.method || 'GET';
+    calls.push({ url: String(url), method });
+    if (String(url).includes('/pages/' + pageId) && method === 'GET') {
+      return new Response(JSON.stringify({
+        object: 'page',
+        id: pageId,
+        archived: false,
+        in_trash: false,
+        properties: {
+          'Assignee/ Ejecutor Principal': { type: 'people', people: [{ email: 'eedwi@practicante.com' }] },
+        },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (String(url).includes('/blocks/' + toggleId) && method === 'GET') {
+      return new Response(JSON.stringify({
+        object: 'block',
+        id: toggleId,
+        type: 'toggle',
+        archived: false,
+        in_trash: false,
+        parent: { type: 'page_id', page_id: pageId },
+        toggle: { rich_text: [{ type: 'text', plain_text: 'Pasos', text: { content: 'Pasos' } }] },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if ((String(url).includes('/blocks/' + todo1) || String(url).includes('/blocks/' + todo2)) && method === 'GET') {
+      const id = String(url).includes(todo1) ? todo1 : todo2;
+      return new Response(JSON.stringify({
+        object: 'block',
+        id,
+        type: 'to_do',
+        archived: false,
+        in_trash: false,
+        parent: { type: 'block_id', block_id: toggleId },
+        to_do: { checked: false, rich_text: [{ type: 'text', plain_text: 'Check en toggle', text: { content: 'Check en toggle' } }] },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if ((String(url).includes('/blocks/' + todo1) || String(url).includes('/blocks/' + todo2)) && method === 'PATCH') {
+      const id = String(url).includes(todo1) ? todo1 : todo2;
+      return new Response(JSON.stringify({ object: 'block', id, type: 'to_do' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ message: 'Unexpected URL: ' + url }), { status: 404 });
+  };
+
+  try {
+    await updateChecklistBlocksPlannedDate(settings, 'John', pageId, [
+      { blockId: todo1, plannedDate: '2026-12-08' },
+      { blockId: todo2, plannedDate: '2026-12-08' },
+    ]);
+    const pageGets = calls.filter((c) => c.method === 'GET' && c.url.includes('/pages/' + pageId));
+    const toggleGets = calls.filter((c) => c.method === 'GET' && c.url.includes('/blocks/' + toggleId));
+    const patches = calls.filter((c) => c.method === 'PATCH');
+    assert.equal(pageGets.length, 1, 'Debe validar acceso a la página una sola vez por lote');
+    assert.equal(toggleGets.length, 1, 'Debe reutilizar la verificación del toggle padre entre checks hermanos');
+    assert.equal(patches.length, 2, 'Debe actualizar ambos to_do dentro del desplegable');
+
+    await assert.rejects(
+      () => updateChecklistBlocksPlannedDate(settings, 'John', pageId, []),
+      /No se recibieron checks válidos/
+    );
+  } finally {
+    global.fetch = origFetch;
+  }
+
+  const modalSrc = fs.readFileSync(path.join(root, 'src/components/CalendarHost/UnifiedActivityModal.tsx'), 'utf8');
+  assert.match(modalSrc, /role="alert"/);
+  assert.match(modalSrc, /No tienes permiso para editar o programar checks/);
+  assert.match(modalSrc, /daily\.backlogPending\.slice\(0,\s*5\)\.map\(\(i\)\s*=>\s*i\.blockId\s*\|\|\s*i\.id\)/);
+});

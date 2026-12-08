@@ -3716,7 +3716,11 @@ async function POSTLive(req: NextRequest) {
             ? input.workDate
             : (/^\d{4}-\d{2}-\d{2}/.test(livePage.dateStart || '') ? mexicoDate(livePage.dateStart) : mexicoDate());
           const items = await readChecklist(settings, pageId);
-          const stats = await checklistSnapshot(settings, currentPage, workDay);
+          const stats = await checklistSnapshot(
+            settings,
+            { ...currentPage, last_edited_time: new Date().toISOString() },
+            workDay
+          );
           const hydratedCurrent = await hydratePageReviewFlow(settings, currentPage);
           await recordPageEvent({
             sourceKey: notionSourceKey(settings),

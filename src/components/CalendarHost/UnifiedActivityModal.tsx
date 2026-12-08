@@ -541,7 +541,25 @@ export function UnifiedActivityModal({
           currentUser,
         },
       });
-      const data = await response.json();
+      const rawText = await response.text();
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            data?.message ||
+            (rawText && !rawText.trim().startsWith("<")
+              ? rawText.slice(0, 220)
+              : `Error HTTP ${response.status} al guardar el check en Notion.`)
+        );
+      }
+      if (!data) {
+        throw new Error("El servidor devolvió una respuesta vacía al programar el check.");
+      }
       if (data.queued) {
         setCheckMessage("Guardado local; se sincronizará con Notion al conectar.");
         return;
@@ -591,7 +609,18 @@ export function UnifiedActivityModal({
 
   const planChecklistItems = async (blockIds: string[], plannedDate: string | null, onlyUnplanned = false, pendingOnly = false) => {
     const cleanIds = blockIds.filter(Boolean);
-    if (!editable || checkBusy.current || cleanIds.length === 0) return;
+    if (!editable) {
+      setCheckMessage("No tienes permiso para editar o programar checks en esta actividad.");
+      return;
+    }
+    if (checkBusy.current) {
+      setCheckMessage("Hay un guardado de checks en curso; espera un momento.");
+      return;
+    }
+    if (cleanIds.length === 0) {
+      setCheckMessage("No se encontró el identificador del bloque de Notion para programar este check.");
+      return;
+    }
     checkBusy.current = true;
     setCheckSaving(true);
     setCheckMessage("");
@@ -611,7 +640,25 @@ export function UnifiedActivityModal({
           currentUser,
         },
       });
-      const data = await response.json();
+      const rawText = await response.text();
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            data?.message ||
+            (rawText && !rawText.trim().startsWith("<")
+              ? rawText.slice(0, 220)
+              : `Error HTTP ${response.status} al guardar el check en Notion.`)
+        );
+      }
+      if (!data) {
+        throw new Error("El servidor devolvió una respuesta vacía al programar el check.");
+      }
       if (data.queued) {
         setCheckMessage(`${confirmedCount} checks confirmados. Este lote quedó localmente; los restantes no se enviaron. Revisa al reconectar antes de continuar.`);
         return;
@@ -649,7 +696,12 @@ export function UnifiedActivityModal({
           : "Fecha del check limpiada."
       );
     } catch (e) {
-      setCheckMessage(`${confirmedCount} checks confirmados. ${e instanceof Error ? e.message : "No se pudo programar el check."} Los lotes restantes no se enviaron; actualiza antes de reintentar.`);
+      const reason = e instanceof Error ? e.message : "No se pudo programar el check.";
+      setCheckMessage(
+        confirmedCount > 0
+          ? `${confirmedCount} checks confirmados. ${reason} Los lotes restantes no se enviaron; actualiza antes de reintentar.`
+          : `Error al guardar en Notion: ${reason}`
+      );
     } finally {
       checkBusy.current = false;
       setCheckSaving(false);
@@ -676,7 +728,25 @@ export function UnifiedActivityModal({
           },
         }),
       });
-      const data = await response.json();
+      const rawText = await response.text();
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            data?.message ||
+            (rawText && !rawText.trim().startsWith("<")
+              ? rawText.slice(0, 220)
+              : `Error HTTP ${response.status} al guardar el check en Notion.`)
+        );
+      }
+      if (!data) {
+        throw new Error("El servidor devolvió una respuesta vacía al programar el check.");
+      }
       if (!response.ok || !data.success) {
         throw new Error(data.error || "No se pudo cerrar la fase de hoy.");
       }
@@ -1537,7 +1607,7 @@ export function UnifiedActivityModal({
                               disabled={checkSaving}
                               onClick={() =>
                                 void planChecklistItems(
-                                  daily.backlogPending.slice(0, 5).map((i) => i.blockId),
+                                  daily.backlogPending.slice(0, 5).map((i) => i.blockId || i.id),
                                   checklistDay
                                 )
                               }
@@ -1617,7 +1687,14 @@ export function UnifiedActivityModal({
                     Confirmados para hoy: {daily.done} de {daily.total}.
                   </p>
 
-                  {checkMessage && <p className="text-xs text-amber-200">{checkMessage}</p>}
+                  {checkMessage && (
+          <div
+            role="alert"
+            className="rounded-lg border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-medium text-amber-100 shadow-sm"
+          >
+            {checkMessage}
+          </div>
+        )}
 
                   {/* List of Checklist items (Agrupado visual por fecha en 'Todos') */}
                   {(() => {
