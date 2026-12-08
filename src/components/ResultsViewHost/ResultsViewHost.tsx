@@ -2672,7 +2672,7 @@ export function ResultsViewHost({
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <CompactSearchAccess isOpen={isFiltersOpen} onOpenFilters={() => setIsFiltersOpen((prev) => !prev)} />
               <div
-                className="flex flex-wrap items-center gap-1 rounded border border-[#1E2B3D] bg-[#0D141F] p-0.5 text-[10px]"
+                className="flex flex-wrap items-center gap-1"
                 role="group"
                 aria-label="Agrupación rápida"
               >
@@ -2692,10 +2692,10 @@ export function ResultsViewHost({
                       type="button"
                       aria-pressed={active}
                       onClick={() => handleGroupByChange(opt.value)}
-                      className={`px-2 py-0.5 rounded font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`px-2 py-1 rounded border text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                         active
-                          ? "bg-cyan-950/90 text-cyan-200 border border-cyan-500/70 shadow-xs"
-                          : "text-slate-400 hover:text-white hover:bg-[#172233] border border-transparent"
+                          ? "bg-cyan-950/90 text-cyan-200 border-cyan-500/80 shadow-xs"
+                          : "bg-[#141B26] text-slate-300 border-[#26354A] hover:text-white hover:bg-[#1A2536] hover:border-[#38BDF8]/50"
                       }`}
                       title={`Agrupar resultados por ${opt.label} (sincronizado con Agrupar arriba)`}
                     >
