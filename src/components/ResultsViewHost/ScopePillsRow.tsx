@@ -206,10 +206,10 @@ export function ScopePillsRow({
       }}
       className="flex items-center justify-between px-3 bg-[#0A0E17] select-none gap-2 transition-all border-b border-[#1E2836]/60"
     >
-      {/* Pills de Ámbitos / Bases con scroll horizontal */}
+      {/* Pills de Ámbitos / Bases con agrupación visual clara */}
       <div
-        style={{ gap: `${Math.round(4 * scale)}px` }}
-        className="flex items-center overflow-x-auto scrollbar-none flex-1 py-0.5"
+        style={{ gap: `${Math.round(6 * scale)}px` }}
+        className="flex flex-wrap items-center flex-1 py-0.5 min-w-0"
       >
         {/* ⭐ Favoritos */}
         <button
@@ -237,17 +237,22 @@ export function ScopePillsRow({
         <div className="h-4 w-px bg-[#26354A] mx-0.5 shrink-0" />
 
         {/* 1. Fuentes Principales */}
-        {SOURCE_SCOPES.map(renderScopeButton)}
-
-        <div className="h-4 w-px bg-[#26354A] mx-0.5 shrink-0" />
+        <div className="flex flex-wrap items-center gap-1 rounded-md border border-[#1E2A38] bg-[#0D131E] px-1.5 py-0.5" title="Elegir dónde buscar (Todo, Notion, Dropbox, Carpetas o Contenido)">
+          <span className="text-[9.5px] font-mono text-slate-400 pr-0.5 hidden md:inline">Buscar en:</span>
+          {SOURCE_SCOPES.map(renderScopeButton)}
+        </div>
 
         {/* 2. Accesos directos a páginas de Bases en Notion */}
-        <NotionQuickAccessChips includeBases includeViews={false} compact />
-
-        <div className="h-4 w-px bg-[#26354A] mx-0.5 shrink-0" />
+        <div className="flex flex-wrap items-center gap-1 rounded-md border border-cyan-950/70 bg-[#0A1520] px-1.5 py-0.5" title="Abrir directamente la página de cada base en Notion">
+          <span className="text-[9.5px] font-mono text-cyan-300/80 pr-0.5 hidden md:inline">Abrir Notion:</span>
+          <NotionQuickAccessChips includeBases includeViews={false} compact />
+        </div>
 
         {/* 3. Filtros Especiales (FILTRO) */}
-        {FILTER_SCOPES.map(renderScopeButton)}
+        <div className="flex flex-wrap items-center gap-1 rounded-md border border-amber-950/50 bg-[#12131C] px-1.5 py-0.5" title="Filtros rápidos especializados">
+          <span className="text-[9.5px] font-mono text-amber-300/80 pr-0.5 hidden md:inline">Filtros:</span>
+          {FILTER_SCOPES.map(renderScopeButton)}
+        </div>
 
         {/* Botón "Más ▾" para agrupar accesos restantes */}
         <div ref={moreRef} className="relative shrink-0">

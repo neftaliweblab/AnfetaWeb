@@ -183,14 +183,14 @@ export function SearchInputBar({
         paddingTop: `${Math.max(2, Math.round(3 * scale))}px`,
         paddingBottom: `${Math.max(2, Math.round(3 * scale))}px`,
       }}
-      className="px-3 bg-transparent transition-colors relative"
+      className="px-2 sm:px-3 bg-transparent transition-colors relative"
     >
       <div ref={inputRowRef}
         style={{
           padding: `${Math.max(3, Math.round(4 * scale))}px ${Math.round(8 * scale)}px`,
           gap: `${Math.round(6 * scale)}px`,
         }}
-        className="flex items-center bg-[#11161D] border border-[#1E2836] rounded-lg focus-within:border-[#38BDF8] shadow-[0_2px_8px_rgba(0,0,0,0.4)] transition-all min-w-0"
+        className="flex flex-wrap items-center bg-[#11161D] border border-[#1E2836] rounded-lg focus-within:border-[#38BDF8] shadow-[0_2px_8px_rgba(0,0,0,0.4)] transition-all min-w-0"
       >
         {shortcutControl}
 
@@ -516,14 +516,14 @@ export function SearchInputBar({
                 title="Ayuda y sintaxis de búsqueda (exclusión con -, AND, OR, etc.)"
                 aria-label="Ayuda de búsqueda"
               >
-                ?
+                ? Ayuda
               </button>
             )}
           </div>
         )}
 
         {/* 6. Utilidades Rápidas de Búsqueda */}
-        <div style={{ gap: `${Math.round(4 * scale)}px` }} className="flex items-center shrink-0 select-none">
+        <div style={{ gap: `${Math.round(4 * scale)}px` }} className="flex flex-wrap items-center shrink-0 select-none">
           {onOpenTemplates&&<button type="button" onClick={onOpenTemplates} title="Abrir catálogo de plantillas" aria-label="Crear con plantilla" className="flex items-center gap-1 rounded border border-cyan-700 bg-cyan-950/50 px-2 py-1 text-xs font-semibold text-cyan-200"><Zap className="h-3.5 w-3.5"/><span>Crear con plantilla</span></button>}
           {onSaveToPending && (
             <button

@@ -770,6 +770,14 @@ export default function AnfetaApp() {
           {showAutomation && <CalendarAutomationModal currentUser={currentUser} date={currentDate} onClose={()=>setShowAutomation(false)} onComplete={report=>{setAutomationReport(report);try{localStorage.setItem('anfeta-calendar-automation-report',JSON.stringify(report));}catch{}window.dispatchEvent(new Event('anfeta_data_refreshed'));}} />}
           <CalendarHost active={activeView === "calendar"}
             initialSelectedActivity={directSelectedActivity}
+            pendingTasks={pendingTasks}
+            onTogglePendingTask={handleTogglePendingTask}
+            onAddPendingTask={handleAddPendingTask}
+            onEditPendingTask={handleEditPendingTask}
+            onBatchEditPendingTasks={handleBatchEditPendingTasks}
+            onDeletePendingTask={handleDeletePendingTask}
+            onDeleteAllPendingTasks={handleDeleteAllPendingTasks}
+            onReorderPendingTasks={handleReorderPendingTasks}
                 loadError={calendarLoadError} initialCacheMeta={calendarCacheMeta}
             currentUser={currentUser}
             activities={calendarActivities}

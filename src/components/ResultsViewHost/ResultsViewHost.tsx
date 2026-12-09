@@ -2227,121 +2227,12 @@ export function ResultsViewHost({
       className="flex-1 flex flex-col h-full text-[#F1F5F9] select-none overflow-hidden transition-colors duration-200"
       style={{ backgroundColor: themeBg }}
     >
-      {/* FRANJA B: Fuentes y Accesos */}
-      <ScopePillsRow
-        selectedScope={selectedScope}
-        onSelectScope={handleSelectScope}
-        filterFavorites={filterFavorites}
-        onToggleFavorites={() => setFilterFavorites(!filterFavorites)}
-        onOpenSettings={onOpenSettings}
-        textScale={textScale}
-        dominantScope={query.trim() && deferredQuery === query ? computeDominantLocation(filteredItems) : null}
-      />
-
-      {/* FRANJA C: Pestañas de Búsqueda Inmediatamente Encima del Campo */}
-      <SearchTabsRow
-        tabs={tabs}
-        activeTabId={activeTabId}
-        onSelectTab={handleSelectTab}
-        onMarkPending={(id, pending, minutes) =>
-          setTabs(previous => {
-            const updated = previous.map(tab =>
-              tab.id === id
-                ? { ...tab, pending, unseen: pending && tab.id !== activeTabId, remindAt: pending && minutes ? Date.now() + minutes * 60000 : undefined }
-                : tab
-            );
-            if (!pending) return updated;
-            const target = updated.find(t => t.id === id);
-            if (!target || !target.canClose) return updated;
-            const permanent = updated.filter(t => !t.canClose && t.id !== id);
-            const rest = updated.filter(t => t.canClose && t.id !== id);
-            return [...permanent, target, ...rest];
-          })
-        }
-        onUpdateTabNote={(id, note) =>
-          setTabs(previous =>
-            previous.map(tab =>
-              tab.id === id ? { ...tab, note: note.trim() ? note.trim().slice(0, 300) : undefined } : tab
-            )
-          )
-        }
-        onCloseTab={handleCloseTab}
-        onCloseOtherTabs={handleCloseOtherTabs}
-        onReorderTabs={handleReorderTabs}
-        onNewTab={handleNewTab}
-        shortcutMode={shortcuts.mode}
-        shortcutBindings={shortcuts.effectiveBindings}
-        onRestorePrevious={
-          hasLegacyTabs
-            ? () => {
-                try {
-                  const legacy = parseSearchTabs(localStorage.getItem('anfeta_search_tabs_v1:' + normalizePerson(currentUser)));
-                  if (legacy) setTabs(current => recoverSearchTabs(current, legacy));
-                } catch {
-                  setStatusError('No se pudo leer el respaldo de búsquedas.');
-                }
-              }
-            : undefined
-        }
-        textScale={textScale}
-        currentUser={currentUser}
-        onTriggerAutomation={onTriggerAutomation}
-        onOpenAnnouncements={onOpenAnnouncements}
-      />
-
       {/* Indicador de carga no invasivo cuando se sincroniza con Notion o Dropbox */}
       {(isSyncingNotion || isContentSyncing || isSyncingDropbox) && (
         <div className="relative w-full h-[2.5px] overflow-hidden bg-slate-900/60 z-30" role="progressbar" aria-label="Sincronizando datos">
           <div className="absolute top-0 bottom-0 left-0 right-0 bg-gradient-to-r from-cyan-500 via-sky-400 to-emerald-400 animate-pulse duration-700" />
         </div>
       )}
-
-      {/* FRANJA C: Buscador Principal con Predictivo Integrado en la Misma Fila */}
-      <SearchInputBar
-        shortcutControl={<SearchShortcutSettings mode={shortcuts.mode} onChange={shortcuts.setMode} bindings={shortcuts.bindings} onChangeBindings={shortcuts.setBindings} />}
-        currentUser={currentUser}
-        onSubmitSearch={() => setSettledQuery(query)}
-        query={query}
-        onChangeQuery={handleQueryChange}
-        searchOptions={searchOptions}
-        onToggleSearchOption={handleToggleSearchOption}
-        searchIndex={items}
-        filteredItems={deferredQuery===query?filteredItems:[]}
-        activeCriteria={activeCriteria}
-        onRemoveCriterion={handleRemoveCriterion}
-        onSelectSuggestion={handleSelectSuggestion}
-        onExcludeSuggestion={handleExcludeSuggestion}
-        onSaveToPending={() => {
-          setIsPendientesOpen(true);
-          setIsNewTaskModalOpen(true);
-        }}
-        onOpenTemplates={() => setIsTemplatesModalOpen(true)}
-        onRefreshIndex={handleRefreshIndex}
-        isSyncingNotion={isSyncingNotion}
-        onOpenHelp={() => setIsHelpOpen(true)}
-        onSelectThemeBg={handleSelectThemeBg}
-        onSelectSavedView={(v) => {
-          setSelectedScope(v);
-          focusSearch();
-        }}
-        textScale={textScale}
-        onToggleCalendarView={onToggleCalendarView}
-        isCalendarActive={isCalendarActive}
-        onOpenStandaloneCalendar={onOpenStandaloneCalendar}
-        onToggleMessagesView={onToggleMessagesView}
-        isMessagesActive={isMessagesActive}
-        messagesCount={messagesCount}
-        onToggleRemindersView={onToggleRemindersView}
-        isRemindersActive={isRemindersActive}
-        remindersCount={remindersCount}
-        onOpenWhatsappGroups={() => setShowWhatsappModal(true)}
-        onOpenResponseCleanup={() => setIsResponseCleanupOpen(true)}
-        isContentScope={selectedScope === "Contenido"}
-        onToggleContentScope={() => {
-          setSelectedScope((prev) => (prev === "Contenido" ? "Todo" : "Contenido"));
-          focusSearch();
-        }}
-      />
 
       {/* FRANJA D: Barra de Trabajo Unificada (Ordenar, Persona, Mes, Agrupar, Terminadas, Cobros, Pagos, Herramientas, Paneles) */}
       <SearchConfigRow
@@ -2496,6 +2387,112 @@ export function ResultsViewHost({
 
         {/* Col 2: RESULTADOS (Central) */}
         <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+          {/* Bloque de Búsqueda movido dentro de la columna central de Resultados */}
+          <div className="shrink-0 min-w-0 border-b border-slate-800/80">
+            <ScopePillsRow
+              selectedScope={selectedScope}
+              onSelectScope={handleSelectScope}
+              filterFavorites={filterFavorites}
+              onToggleFavorites={() => setFilterFavorites(!filterFavorites)}
+              onOpenSettings={onOpenSettings}
+              textScale={textScale}
+              dominantScope={query.trim() && deferredQuery === query ? computeDominantLocation(filteredItems) : null}
+            />
+            <SearchTabsRow
+              tabs={tabs}
+              activeTabId={activeTabId}
+              onSelectTab={handleSelectTab}
+              onMarkPending={(id, pending, minutes) =>
+                setTabs(previous => {
+                  const updated = previous.map(tab =>
+                    tab.id === id
+                      ? { ...tab, pending, unseen: pending && tab.id !== activeTabId, remindAt: pending && minutes ? Date.now() + minutes * 60000 : undefined }
+                      : tab
+                  );
+                  if (!pending) return updated;
+                  const target = updated.find(t => t.id === id);
+                  if (!target || !target.canClose) return updated;
+                  const permanent = updated.filter(t => !t.canClose && t.id !== id);
+                  const rest = updated.filter(t => t.canClose && t.id !== id);
+                  return [...permanent, target, ...rest];
+                })
+              }
+              onUpdateTabNote={(id, note) =>
+                setTabs(previous =>
+                  previous.map(tab =>
+                    tab.id === id ? { ...tab, note: note.trim() ? note.trim().slice(0, 300) : undefined } : tab
+                  )
+                )
+              }
+              onCloseTab={handleCloseTab}
+              onCloseOtherTabs={handleCloseOtherTabs}
+              onReorderTabs={handleReorderTabs}
+              onNewTab={handleNewTab}
+              shortcutMode={shortcuts.mode}
+              shortcutBindings={shortcuts.effectiveBindings}
+              onRestorePrevious={
+                hasLegacyTabs
+                  ? () => {
+                      try {
+                        const legacy = parseSearchTabs(localStorage.getItem('anfeta_search_tabs_v1:' + normalizePerson(currentUser)));
+                        if (legacy) setTabs(current => recoverSearchTabs(current, legacy));
+                      } catch {
+                        setStatusError('No se pudo leer el respaldo de búsquedas.');
+                      }
+                    }
+                  : undefined
+              }
+              textScale={textScale}
+              currentUser={currentUser}
+              onTriggerAutomation={onTriggerAutomation}
+              onOpenAnnouncements={onOpenAnnouncements}
+            />
+            <SearchInputBar
+              shortcutControl={<SearchShortcutSettings mode={shortcuts.mode} onChange={shortcuts.setMode} bindings={shortcuts.bindings} onChangeBindings={shortcuts.setBindings} />}
+              currentUser={currentUser}
+              onSubmitSearch={() => setSettledQuery(query)}
+              query={query}
+              onChangeQuery={handleQueryChange}
+              searchOptions={searchOptions}
+              onToggleSearchOption={handleToggleSearchOption}
+              searchIndex={items}
+              filteredItems={deferredQuery===query?filteredItems:[]}
+              activeCriteria={activeCriteria}
+              onRemoveCriterion={handleRemoveCriterion}
+              onSelectSuggestion={handleSelectSuggestion}
+              onExcludeSuggestion={handleExcludeSuggestion}
+              onSaveToPending={() => {
+                setIsPendientesOpen(true);
+                setIsNewTaskModalOpen(true);
+              }}
+              onOpenTemplates={() => setIsTemplatesModalOpen(true)}
+              onRefreshIndex={handleRefreshIndex}
+              isSyncingNotion={isSyncingNotion}
+              onOpenHelp={() => setIsHelpOpen(true)}
+              onSelectThemeBg={handleSelectThemeBg}
+              onSelectSavedView={(v) => {
+                setSelectedScope(v);
+                focusSearch();
+              }}
+              textScale={textScale}
+              onToggleCalendarView={onToggleCalendarView}
+              isCalendarActive={isCalendarActive}
+              onOpenStandaloneCalendar={onOpenStandaloneCalendar}
+              onToggleMessagesView={onToggleMessagesView}
+              isMessagesActive={isMessagesActive}
+              messagesCount={messagesCount}
+              onToggleRemindersView={onToggleRemindersView}
+              isRemindersActive={isRemindersActive}
+              remindersCount={remindersCount}
+              onOpenWhatsappGroups={() => setShowWhatsappModal(true)}
+              onOpenResponseCleanup={() => setIsResponseCleanupOpen(true)}
+              isContentScope={selectedScope === "Contenido"}
+              onToggleContentScope={() => {
+                setSelectedScope((prev) => (prev === "Contenido" ? "Todo" : "Contenido"));
+                focusSearch();
+              }}
+            />
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-2 py-1 bg-[#0B0F15]">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <PersistentSearchAccess
@@ -2718,10 +2715,11 @@ export function ResultsViewHost({
             <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
               <CompactSearchAccess isOpen={isFiltersOpen} onOpenFilters={() => setIsFiltersOpen((prev) => !prev)} />
               <div
-                className="flex flex-wrap items-center gap-1 min-w-0"
+                className="flex flex-wrap items-center gap-1 min-w-0 rounded-md border border-[#1E2A38] bg-[#0D131E] px-1.5 py-0.5"
                 role="group"
                 aria-label="Agrupación rápida"
               >
+                <span className="text-[9.5px] font-mono text-cyan-300/80 pr-0.5 hidden lg:inline">Agrupar:</span>
                 {([
                   { value: "none", label: "Sin agrupar" },
                   { value: "domain", label: "Dominio / Persona" },
@@ -2751,13 +2749,13 @@ export function ResultsViewHost({
                   );
                 })}
               </div>
-              <span className="h-4 w-px bg-[#26354A] hidden md:inline-block" aria-hidden="true" />
               <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <div
-                className="flex flex-wrap items-center gap-1"
+                className="flex flex-wrap items-center gap-1 rounded-md border border-[#1E2A38] bg-[#0D131E] px-1.5 py-0.5"
                 role="group"
                 aria-label="Filtro de terminados y no terminados"
               >
+                <span className="text-[9.5px] font-mono text-slate-400 pr-0.5 hidden lg:inline">Mostrar:</span>
                 {(() => {
                   const isCompletedOnly = statusFilter === "completed";
                   const isActiveOnly =

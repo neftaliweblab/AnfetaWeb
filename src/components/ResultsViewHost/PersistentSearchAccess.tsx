@@ -46,7 +46,8 @@ export function PersistentSearchAccess({
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5" aria-label="Accesos rápidos permanentes">
-      <span className="text-[10px] text-slate-400">Trabajo:</span>
+      <div className="flex flex-wrap items-center gap-1 rounded-md border border-[#1E2A38] bg-[#0E1520] px-1.5 py-0.5">
+      <span className="text-[10px] text-slate-400 font-medium">Equipo:</span>
       <details className="relative text-[10px]">
         <summary className="cursor-pointer rounded border border-slate-700 px-1.5 py-1 text-cyan-300">Prioridades ▾</summary>
         <fieldset className="absolute top-full z-40 mt-1 w-52 space-y-2 rounded-lg border border-slate-700 bg-slate-950 p-3 shadow-xl">
@@ -92,20 +93,21 @@ export function PersistentSearchAccess({
           aria-label={`Abrir trabajo de ${person} en una pestaña`}
           disabled={!selection.priorities.length && !selection.includeReview}
           onClick={() => onSearch(personWorkQuery(person, selection.priorities, selection.includeReview))}
-          className="rounded-md border border-cyan-900 bg-cyan-950/40 px-1.5 py-1 text-[10px] text-cyan-200 hover:border-cyan-400"
+          className="rounded-md border border-cyan-900 bg-cyan-950/40 px-1.5 py-0.5 text-[10px] text-cyan-200 hover:border-cyan-400 cursor-pointer"
         >
           {person}
         </button>
       ))}
+      </div>
 
       {/* Filtros rápidos de Bases (BD) para filtrar resultados sin salir */}
       {onSelectScope && (
         <div
-          className="flex flex-wrap items-center gap-1 pl-1 ml-0.5 border-l border-slate-800"
+          className="flex flex-wrap items-center gap-1 rounded-md border border-[#1E2A38] bg-[#0E1520] px-1.5 py-0.5"
           role="group"
           aria-label="Filtrar por base de datos"
         >
-          <span className="text-[10px] text-slate-500 font-medium hidden xl:inline">Filtrar BD:</span>
+          <span className="text-[10px] text-cyan-300/80 font-medium">Filtrar BD:</span>
           {DATABASE_SCOPES.map((item) => {
             const isSelected = selectedScope === item.id;
             const isDominant = Boolean(!isSelected && dominantScope?.scopeId && dominantScope.scopeId === item.id);

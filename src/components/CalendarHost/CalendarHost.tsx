@@ -58,7 +58,11 @@ import {canViewFtfDashboard} from '@/services/ftfDashboard';
 import {countedCalendarActivities} from '@/services/progressKpis';
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
-import { NotionCalendarActivity } from "@/types/anfeta";
+import { NotionCalendarActivity, PendingTaskItem } from "@/types/anfeta";
+import { PendientesColumn } from "../ResultsViewHost/PendientesColumn";
+import { PendingTaskModal } from "../ResultsViewHost/PendingTaskModal";
+import { buildAttendedStatePatch } from "@/lib/pendingRecurrence";
+import { pendingActivityPageId } from "@/lib/pendingActivityTarget";
 import { CalendarTopControls } from "./CalendarTopControls";
 import { CalendarColHeader } from "./CalendarColHeader";
 import { ActivityCard } from "./ActivityCard";
@@ -121,6 +125,14 @@ interface CalendarHostProps {
   onOpenAnnouncements?: () => void;
   initialSelectedActivityId?: string;
   initialSelectedActivity?: NotionCalendarActivity | null;
+  pendingTasks?: PendingTaskItem[];
+  onTogglePendingTask?: (id: string) => void;
+  onAddPendingTask?: (task: Omit<PendingTaskItem, "id" | "createdAt">) => void;
+  onEditPendingTask?: (id: string, updates: Partial<PendingTaskItem>) => void;
+  onBatchEditPendingTasks?: (patches: Array<{ id: string; patch: Partial<PendingTaskItem> }>) => void;
+  onDeletePendingTask?: (id: string) => void;
+  onDeleteAllPendingTasks?: () => void;
+  onReorderPendingTasks?: (orderedIds: string[]) => void;
 }
 
 const DEFAULT_COLLABORATORS = [
@@ -191,6 +203,14 @@ export function CalendarHost({
   loadError,initialCacheMeta,onOpenAnnouncements,
   initialSelectedActivityId,
   initialSelectedActivity,
+  pendingTasks = [],
+  onTogglePendingTask,
+  onAddPendingTask,
+  onEditPendingTask,
+  onBatchEditPendingTasks,
+  onDeletePendingTask,
+  onDeleteAllPendingTasks,
+  onReorderPendingTasks,
 }: CalendarHostProps) {
   const [activitiesList, setActivitiesList] = useState<NotionCalendarActivity[]>(() => {
     if (initialActivities.length > 0) return initialActivities;
@@ -526,6 +546,29 @@ export function CalendarHost({
   const [cacheMeta,setCacheMeta]=useState<any>(initialCacheMeta);
   useEffect(()=>setCacheMeta(initialCacheMeta),[initialCacheMeta,currentDate]);
   const [showReminders,setShowReminders]=useState(false);
+  const [isPendientesOpen, setIsPendientesOpen] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("anfeta_calendar_pendientes_open");
+        if (saved === "1" || saved === "true") return true;
+        if (saved === "0" || saved === "false") return false;
+        return window.innerWidth >= 1024;
+      } catch {}
+    }
+    return false;
+  });
+  const toggleCalendarPendientes = (next?: boolean) => {
+    setIsPendientesOpen((prev) => {
+      const value = typeof next === "boolean" ? next : !prev;
+      try {
+        localStorage.setItem("anfeta_calendar_pendientes_open", value ? "1" : "0");
+      } catch {}
+      return value;
+    });
+  };
+  const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<PendingTaskItem | null>(null);
+  const [prefilledTaskTitle, setPrefilledTaskTitle] = useState("");
   const [financeLoading,setFinanceLoading]=useState(false);const [filterCobros, setFilterCobros] = useState(false);
   const [filterPagos, setFilterPagos] = useState(false);
   const [filterSecondary, setFilterSecondary] = useState(false);
@@ -1978,9 +2021,92 @@ export function CalendarHost({
       />
       {active&&canViewFtfDashboard(currentUser)&&<CalendarFtfPanel key={currentUser+':'+currentDate} currentUser={currentUser} date={currentDate} onOpenActivity={openNotificationActivity} onSelectDate={onSelectDate} onOpenDailyProgress={onOpenDailyProgress} />}
 
-      <div className="px-3 py-1 border-b border-slate-800 text-xs"><button aria-pressed={showReminders} onClick={()=>setShowReminders(v=>!v)} className={showReminders?"text-cyan-300":"text-slate-400"}>🔔 {showReminders?"Ocultar":"Mostrar"} recordatorios del día</button></div>
+      <div className="px-3 py-1 border-b border-slate-800 text-xs flex flex-wrap items-center gap-4">
+        <button
+          type="button"
+          aria-pressed={isPendientesOpen}
+          onClick={() => toggleCalendarPendientes()}
+          className={`cursor-pointer font-medium transition-colors ${
+            isPendientesOpen ? "text-amber-300" : "text-slate-400 hover:text-slate-200"
+          }`}
+        >
+          📋 {isPendientesOpen ? "Ocultar" : "Mostrar"} Pendientes ({pendingTasks.filter((t) => !t.isCompleted && !t.isArchived).length})
+        </button>
+        <button aria-pressed={showReminders} onClick={()=>setShowReminders(v=>!v)} className={`cursor-pointer ${showReminders?"text-cyan-300":"text-slate-400 hover:text-slate-200"}`}>🔔 {showReminders?"Ocultar":"Mostrar"} recordatorios del día</button>
+      </div>
       <details className="px-3 py-1 text-xs border-b border-slate-800"><summary className="cursor-pointer text-cyan-200">Diseño del calendario · fondo, líneas y horas</summary><div className="flex flex-wrap items-center gap-3 py-2">{Object.entries(calendarThemes).map(([key,value])=><button key={key} onClick={()=>setGridTheme(value)} className="rounded border border-slate-600 px-2 py-1">{key==='soft'?'Suave':key==='blue'?'Azul':'Alto contraste'}</button>)}{(['background','lines','hours'] as const).map(key=><label key={key} className="flex items-center gap-2">{key==='background'?'Fondo':key==='lines'?'Líneas':'Horas'}<input aria-label={'Color de '+key} type="color" value={gridTheme[key]} onChange={e=>setGridTheme(old=>({...old,[key]:e.target.value}))}/></label>)}</div></details>
       <div className="flex-1 flex overflow-hidden relative">
+        {isPendientesOpen && (
+          <div className="shrink-0 p-2 pr-0 flex overflow-hidden">
+            <PendientesColumn
+              onClose={() => toggleCalendarPendientes(false)}
+              pendingTasks={pendingTasks}
+              currentUser={currentUser}
+              onToggleTask={(id) => onTogglePendingTask?.(id)}
+              onToggleAttended={(id) => {
+                const t = pendingTasks.find((x) => x.id === id);
+                if (t && onEditPendingTask) {
+                  onEditPendingTask(id, buildAttendedStatePatch(t, !t.isAttended, new Date()));
+                }
+              }}
+              onOpenNewTaskModal={() => {
+                setEditingTask(null);
+                setPrefilledTaskTitle("");
+                setIsNewTaskModalOpen(true);
+              }}
+              onOpenNewTaskModalWithTime={(timeStr) => {
+                setEditingTask(null);
+                setPrefilledTaskTitle(timeStr + " ");
+                setIsNewTaskModalOpen(true);
+              }}
+              onEditTask={(task) => {
+                setEditingTask(task);
+                setIsNewTaskModalOpen(true);
+              }}
+              onUpdateTask={onEditPendingTask}
+              onBatchUpdateTasks={onBatchEditPendingTasks}
+              onDeleteTask={(id) => onDeletePendingTask?.(id)}
+              onDeleteAllTasks={onDeleteAllPendingTasks}
+              onReorderTasks={onReorderPendingTasks}
+              onSelectTaskQuery={(q) => onSearchCollaborator?.(q)}
+              onOpenTask={(task) => {
+                const pageId = pendingActivityPageId(task);
+                if (pageId) {
+                  const cleanTarget = pageId.replace(/-/g, "").toLowerCase();
+                  const match = activitiesList.find(
+                    (a) => String(a.pageId || "").replace(/-/g, "").toLowerCase() === cleanTarget
+                  );
+                  if (match) {
+                    handleCardSelectActivity(match);
+                    return;
+                  }
+                  onBackToSearch?.();
+                  window.dispatchEvent(new CustomEvent("anfeta_open_activity", { detail: { pageId } }));
+                } else {
+                  onSearchCollaborator?.(task.query || task.title);
+                }
+              }}
+              onDuplicateTask={(task) => {
+                onAddPendingTask?.({
+                  title: `${task.title} (Copia)`,
+                  description: task.description,
+                  query: task.query || task.title,
+                  scheduledDate: task.scheduledDate,
+                  startTime: task.startTime,
+                  endTime: task.endTime,
+                  isPostMidnight: task.isPostMidnight,
+                  url: task.url,
+                  assignedTo: task.assignedTo,
+                  assignedBy: task.assignedBy,
+                  assignedAt: task.assignedAt,
+                  isCompleted: false,
+                  isAttended: false,
+                  isArchived: false,
+                });
+              }}
+            />
+          </div>
+        )}
         <div
           ref={scrollContainerRef}
           onDragOver={handleContainerDragOver}
@@ -2637,6 +2763,28 @@ export function CalendarHost({
           }}
         />
       )}
+
+      <PendingTaskModal
+        isOpen={isNewTaskModalOpen}
+        onClose={() => {
+          setIsNewTaskModalOpen(false);
+          setEditingTask(null);
+          setPrefilledTaskTitle("");
+        }}
+        taskToEdit={editingTask}
+        initialQuery=""
+        initialTitle={prefilledTaskTitle}
+        currentUser={currentUser}
+        onSave={(taskData, editId) => {
+          if (editId && onEditPendingTask) {
+            onEditPendingTask(editId, taskData);
+          } else {
+            onAddPendingTask?.(taskData);
+          }
+          setEditingTask(null);
+          setPrefilledTaskTitle("");
+        }}
+      />
     </div>
   );
 }
