@@ -132,7 +132,7 @@ export function usePendingTasks(user:string,authenticated:boolean){
     enqueue.current=op=>{holdAutoRetry=false;journal.push(op);publish(applyPendingOperation(current.current,op));persist();void sync();};
     const autoRetry=()=>{if(holdAutoRetry)return;if(typeof document==='undefined'||!document.hidden)void sync();};
     const manualRetry=()=>{holdAutoRetry=false;if(typeof document==='undefined'||!document.hidden)void sync();};
-    const timer=setInterval(autoRetry,45000);
+    const timer=setInterval(autoRetry,90000);
     window.addEventListener('focus',autoRetry);
     window.addEventListener('online',autoRetry);
     window.addEventListener('anfeta_retry_pending',manualRetry);

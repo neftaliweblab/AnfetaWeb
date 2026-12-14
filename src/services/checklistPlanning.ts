@@ -339,11 +339,11 @@ export async function readDailySnapshotMirrors(
     try {
       const { data, error } = await supabaseAdmin()
         .from('daily_activity_snapshots')
-        .select('*')
+        .select('page_id,work_date,person,title,start_at,end_at,phase_label,day_summary,planned_total,completed_total,pending_future_count,snapshot,created_by,created_at,updated_at')
         .eq('source_key', sourceKey)
         .gte('work_date', first)
         .lt('work_date', end)
-        .limit(1000);
+        .limit(200);
       if (!error && Array.isArray(data)) {
         for (const row of data as any[]) {
           const rec: DailyActivitySnapshotRecord = {

@@ -84,7 +84,7 @@ export function WhatsNewModal({
     };
 
     void checkAnnouncement();
-    const interval = setInterval(checkAnnouncement, 30000);
+    const interval = setInterval(checkAnnouncement, 180000);
     const onStorage = (e: StorageEvent) => {
       if (e.key === "anfeta_announcement_ping") {
         void checkAnnouncement();

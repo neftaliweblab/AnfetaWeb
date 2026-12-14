@@ -43,7 +43,7 @@ export function TeamPresence(){
     };
 
     void refresh();
-    const timer=setInterval(refresh,45000);
+    const timer=setInterval(refresh,120000);
     window.addEventListener('focus',refresh);
     document.addEventListener('visibilitychange',refresh);
 

@@ -50,11 +50,17 @@ function formatLastSeen(lastSeen: string | null, isOnline: boolean): string {
   });
 }
 
-async function getTeamPresenceList() {
+let presenceCache: { expiresAt: number; people: any[] } | null = null;
+const PRESENCE_CACHE_TTL_MS = 60_000;
+
+async function getTeamPresenceList(forceRefresh = false) {
+  if (!forceRefresh && presenceCache && presenceCache.expiresAt > Date.now()) {
+    return presenceCache.people;
+  }
   const admin = supabaseAdmin();
   const [presence, profiles] = await Promise.all([
-    admin.from('team_presence').select('user_id,last_seen'),
-    admin.from('profiles').select('id,person_tag').eq('active', true)
+    admin.from('team_presence').select('user_id,last_seen').limit(100),
+    admin.from('profiles').select('id,person_tag').eq('active', true).limit(100)
   ]);
   if (presence.error || profiles.error) {
     throw new Error('No se pudo consultar la presencia del equipo.');
@@ -71,7 +77,7 @@ async function getTeamPresenceList() {
   const list = (((profiles.data as ProfileRow[] | null) || [])).filter(prof=>!!PERSON_ALIASES[normalizePerson(prof.person_tag)]).map(prof => {
     const lastSeen = presenceMap.get(prof.id) || null;
     const age=lastSeen?Date.now()-new Date(lastSeen).getTime():Infinity;
-    const isOnline = Number.isFinite(age)&&age>=-30000&&age<=150000;
+    const isOnline = Number.isFinite(age)&&age>=-30000&&age<=180000;
     return {
       name: normalizePerson(prof.person_tag),
       tag: prof.person_tag,
@@ -89,7 +95,9 @@ async function getTeamPresenceList() {
     return a.name.localeCompare(b.name);
   });
 
-  return [...new Map(list.slice().reverse().map(person=>[person.name,person])).values()].sort((a,b)=>Number(b.isOnline)-Number(a.isOnline)||a.name.localeCompare(b.name));
+  const sorted = [...new Map(list.slice().reverse().map(person=>[person.name,person])).values()].sort((a,b)=>Number(b.isOnline)-Number(a.isOnline)||a.name.localeCompare(b.name));
+  presenceCache = { expiresAt: Date.now() + PRESENCE_CACHE_TTL_MS, people: sorted };
+  return sorted;
 }
 
 export async function GET(req: Request) {
@@ -97,7 +105,8 @@ export async function GET(req: Request) {
     assertSameOrigin(req);
     await requireActor(req);
     if (!supabaseConfigured()) return NextResponse.json({configured: false, people: []});
-    const people = await getTeamPresenceList();
+    presenceCache = null;
+    const people = await getTeamPresenceList(true);
     return NextResponse.json({configured: true, people}, {headers: {'Cache-Control': 'no-store'}});
   } catch {
     return NextResponse.json({error:'No se pudo consultar presencia.'}, {status:503,headers: {'Cache-Control': 'no-store'}});
@@ -114,7 +123,8 @@ export async function POST(req: Request) {
     if (result.error) {
       return NextResponse.json({error:'No se pudo actualizar presencia.'}, {status:503,headers: {'Cache-Control': 'no-store'}});
     }
-    const people = await getTeamPresenceList();
+    presenceCache = null;
+    const people = await getTeamPresenceList(true);
     return NextResponse.json({configured: true, people}, {headers: {'Cache-Control': 'no-store'}});
   } catch {
     return NextResponse.json({error:'No se pudo consultar presencia.'}, {status:503,headers: {'Cache-Control': 'no-store'}});

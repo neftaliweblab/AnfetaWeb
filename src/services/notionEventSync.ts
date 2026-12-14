@@ -188,6 +188,9 @@ export async function recordPageEvent(event: {
   }
 
   const nowIso = new Date().toISOString();
+  if (event.state === 'deleted' || event.state === 'active') {
+    confirmedDeletedIdsCache.delete(event.sourceKey);
+  }
   const record: PageEventRecord = {
     sourceKey: event.sourceKey,
     pageId: cleanId,
@@ -294,6 +297,9 @@ export async function getRecentPageEvents(
   ).slice(0, limit);
 }
 
+const confirmedDeletedIdsCache = new Map<string, { expiresAt: number; ids: string[] }>();
+const CONFIRMED_DELETED_TTL_MS = 120_000;
+
 /**
  * Helper to fetch all confirmed deleted page IDs for a source key.
  */
@@ -301,6 +307,10 @@ export async function getConfirmedDeletedPageIds(sourceKey: string): Promise<str
   // Filtering GET responses needs tombstone IDs, never complete activity/checklist payloads.
   // Read all tombstones; a 1,000-event history window can miss later deletions.
   if (supabaseConfigured()) {
+    const cached = confirmedDeletedIdsCache.get(sourceKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.ids;
+    }
     const ids: string[] = [];
     const admin = supabaseAdmin();
     for (let offset = 0; ; offset += 1000) {
@@ -312,7 +322,11 @@ export async function getConfirmedDeletedPageIds(sourceKey: string): Promise<str
         const id = cleanPageId(row.page_id);
         if (/^[a-f0-9]{32}$/.test(id)) ids.push(id);
       }
-      if (data.length < 1000) return [...new Set(ids)];
+      if (data.length < 1000) {
+        const unique = [...new Set(ids)];
+        confirmedDeletedIdsCache.set(sourceKey, { expiresAt: Date.now() + CONFIRMED_DELETED_TTL_MS, ids: unique });
+        return unique;
+      }
     }
   }
   // Memory is authoritative only in local mode. A warm instance must not re-hide

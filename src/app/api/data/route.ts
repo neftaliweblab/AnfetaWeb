@@ -943,7 +943,7 @@ async function GETLive(req: NextRequest, previous?:any, bootstrap=false, verifie
             ...(result.contentRange?{"Content-Range":result.contentRange}:{}),
             ...(result.contentLength?{"Content-Length":result.contentLength}:{}),
             "Content-Type": result.contentType && result.contentType!=='application/octet-stream' ? result.contentType : mimeTypes[ext] || "application/octet-stream",
-            "Cache-Control": "private, no-store",
+            "Cache-Control": "private, max-age=300, stale-while-revalidate=600",
           },
         });
       } catch (error) {
@@ -981,6 +981,16 @@ async function GETLive(req: NextRequest, previous?:any, bootstrap=false, verifie
 
         if (!targetUrl) {
           return NextResponse.json({ error: "URL de imagen no proporcionada" }, { status: 400 });
+        }
+
+        // Evitar proxear binarios multimedia pesados a través del servidor: redirigir directo al CDN/S3
+        if (/^https:\/\//i.test(targetUrl) && !blockId) {
+          return NextResponse.redirect(targetUrl, {
+            status: 302,
+            headers: {
+              "Cache-Control": "public, max-age=1800, stale-while-revalidate=86400",
+            },
+          });
         }
 
         let imgRes = await fetch(targetUrl, {
@@ -1058,7 +1068,7 @@ async function GETLive(req: NextRequest, previous?:any, bootstrap=false, verifie
       });
     }
 
-    if(type==='notion-base-links')return NextResponse.json(await notionBaseLinks({...getSettings(),notionToken:resolveNotionToken(req,searchParams),notionSignal:AbortSignal.timeout(55000)}),{headers:{'Cache-Control':'no-store'}});
+    if(type==='notion-base-links')return NextResponse.json(await notionBaseLinks({...getSettings(),notionToken:resolveNotionToken(req,searchParams),notionSignal:AbortSignal.timeout(55000)}),{headers:{'Cache-Control':'private, max-age=600, stale-while-revalidate=1800'}});
 
     if (type === "templates") {
       const refresh = searchParams.get('refresh') === 'true';

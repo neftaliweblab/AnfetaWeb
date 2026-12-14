@@ -27,7 +27,7 @@ export async function GET(req: Request) {
         announcement,
         allPeople
       },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: { 'Cache-Control': 'private, max-age=60, stale-while-revalidate=180' } }
     );
   } catch (error) {
     return NextResponse.json(

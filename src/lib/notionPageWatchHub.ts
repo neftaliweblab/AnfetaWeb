@@ -27,7 +27,7 @@ class PageWatchHub{
   wake=()=>{if(!document.hidden)void this.check();};
   recover=()=>{this.nextSyncRetry=0;this.wake();};
   saved=()=>{this.nextSyncRetry=0;if(this.busy)this.queued=true;else this.wake();};
-  schedule(){if(this.timer)clearInterval(this.timer);if(this.stopped||document.hidden)return;this.timer=setInterval(this.wake,[...this.subscribers].some(s=>s.calendar)?4000:15000);}
+  schedule(){if(this.timer)clearInterval(this.timer);if(this.stopped||document.hidden)return;this.timer=setInterval(this.wake,[...this.subscribers].some(s=>s.calendar)?60000:90000);}
   deliver(states:any[]){
     states=states.flatMap(state=>{const id=pageIdentity(state.id),old=this.versions.get(id),next=mergePageDelta(old,state,true);if(old===next)return [];this.versions.delete(id);this.versions.set(id,{...next,contentChanged:false,checklistUpdate:undefined});if(this.versions.size>1000)this.versions.delete(this.versions.keys().next().value!);return [next];});
     if(!states.length)return;
@@ -64,7 +64,7 @@ class PageWatchHub{
     try{
       if(!this.stopped&&!this.probeBusy&&Date.now()>=this.nextProbe){
         this.probeBusy=true;
-        this.nextProbe=Date.now()+60000;
+        this.nextProbe=Date.now()+180000;
         const candidates=[...new Set([...this.subscribers].sort((a,b)=>Number(b.calendar)-Number(a.calendar)).flatMap(s=>s.rows()).filter(row=>row.source==='Notion'||row.pageId).map(pageIdentity))].filter(id=>/^[a-f0-9]{32}$/.test(id)&&(this.backoff.get(id)?.until||0)<=Date.now());
         const removed=[...deletedPages(this.owner)],ids:string[]=[],count=Math.min(removed.length?3:4,candidates.length);
         for(let i=0;i<count;i++)ids.push(candidates[(this.probeCursor+i)%candidates.length]);
