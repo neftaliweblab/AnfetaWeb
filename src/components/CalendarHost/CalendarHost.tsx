@@ -2176,6 +2176,24 @@ export function CalendarHost({
                   </div>
                 );
               })()}
+              {/* Indicadores de Horarios Especiales FTF en la regla de horas (visibles para todos) */}
+              {[
+                { key: "ftf-start", startMin: 9 * 60, endMin: 9 * 60 + 30, label: "FTF Inicial (9:00 AM – 9:30 AM)", short: "FTF" },
+                { key: "ftf-final", startMin: 17 * 60 + 30, endMin: 18 * 60, label: "FTF Final (5:30 PM – 6:00 PM)", short: "FTF" },
+              ].map((win) => {
+                const railTop = Math.max(0, ((win.startMin - 8 * 60) / 60) * pixelsPerHour);
+                const railHeight = Math.max(18, ((win.endMin - win.startMin) / 60) * pixelsPerHour);
+                return (
+                  <div
+                    key={win.key}
+                    style={{ top: `${railTop}px`, height: `${railHeight}px` }}
+                    className="absolute left-0 right-0 border-r-2 border-cyan-400 bg-cyan-500/15 pointer-events-none z-20 flex flex-col justify-center items-end pr-1 select-none"
+                    title={`Horario especial · ${win.label}`}
+                  >
+                    <span className="text-[9px] font-mono font-bold text-cyan-300">{win.short}</span>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -2277,6 +2295,55 @@ export function CalendarHost({
                     >
                       <CalendarHourGrid pixelsPerHour={pixelsPerHour} interval={gridInterval}/>
                       {/* Franja visual de Horario Especial / Comida (Visible en columna de Neftali y Edwin) */}
+                      {/* Horarios Especiales FTF (9:00-9:30 AM y 5:30-6:00 PM, visibles para todos) */}
+                      {[
+                        {
+                          key: "ftf-start",
+                          startMin: 9 * 60,
+                          endMin: 9 * 60 + 30,
+                          title: "Horario Especial · FTF",
+                          range: "9:00 AM – 9:30 AM",
+                          subtitle: "Horario especial reservado · Revisión diaria de agenda",
+                        },
+                        {
+                          key: "ftf-final",
+                          startMin: 17 * 60 + 30,
+                          endMin: 18 * 60,
+                          title: "Horario Especial · FTF Final",
+                          range: "5:30 PM – 6:00 PM",
+                          subtitle: "Horario especial reservado · Avance y cierre del día",
+                        },
+                      ].map((ftfWin) => {
+                        const ftfTop = Math.max(0, ((ftfWin.startMin - 8 * 60) / 60) * pixelsPerHour);
+                        const ftfHeight = Math.max(24, ((ftfWin.endMin - ftfWin.startMin) / 60) * pixelsPerHour);
+                        return (
+                          <div
+                            key={ftfWin.key}
+                            style={{ top: `${ftfTop}px`, height: `${ftfHeight}px` }}
+                            className="absolute inset-x-0 z-5 pointer-events-none border-y-2 border-dashed border-cyan-500/55 bg-gradient-to-r from-cyan-950/45 via-sky-950/30 to-cyan-950/45 backdrop-blur-[1px] select-none flex items-center justify-between px-2.5 shadow-[inset_0_0_12px_rgba(56,189,248,0.12)]"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className="w-5 h-5 rounded-md bg-cyan-500/25 border border-cyan-500/40 flex items-center justify-center text-cyan-300 shrink-0 text-[10px] font-bold">
+                                FTF
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-[10.5px] font-bold text-cyan-200 tracking-wide font-sans">
+                                    {ftfWin.title}
+                                  </span>
+                                  <span className="text-[9px] font-mono font-bold bg-cyan-500/20 text-cyan-300 px-1.5 py-0.2 rounded border border-cyan-500/40">
+                                    {ftfWin.range}
+                                  </span>
+                                </div>
+                                <div className="text-[9px] text-cyan-300/80 font-sans truncate">
+                                  {ftfWin.subtitle}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+
                       {(() => {
                         const normPerson = normalizePerson(person);
                         const isOwnCol = normPerson === normCurrentUser;

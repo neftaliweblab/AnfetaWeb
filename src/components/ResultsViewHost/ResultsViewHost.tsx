@@ -392,14 +392,33 @@ export function ResultsViewHost({
     }));
   };
 
-  // Panel toggles & task editing
-  const [isPendientesOpen, setIsPendientesOpen] = useState(true);
+  // Panel toggles & task editing (solo Pendientes abierto por defecto en escritorio)
+  const [isPendientesOpen, setIsPendientesOpen] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 768 : true
+  );
   const [editingTask, setEditingTask] = useState<PendingTaskItem | null>(null);
   const [prefilledTaskTitle, setPrefilledTaskTitle] = useState("");
-  const [isFiltersOpen, setIsFiltersOpen] = useState(true);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isSyncingNotion, setIsSyncingNotion] = useState(false);
   const [isSyncingDropbox, setIsSyncingDropbox] = useState(false);
-  const [isDetailsOpen, setIsDetailsOpen] = useState(true);
+  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
+  const [isSimpleSearchView, setIsSimpleSearchView] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        return localStorage.getItem("anfeta_simple_search_view") === "1";
+      } catch {}
+    }
+    return false;
+  });
+  const toggleSimpleSearchView = (next?: boolean) => {
+    setIsSimpleSearchView((prev) => {
+      const val = typeof next === "boolean" ? next : !prev;
+      try {
+        localStorage.setItem("anfeta_simple_search_view", val ? "1" : "0");
+      } catch {}
+      return val;
+    });
+  };
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
   const [isTemplatesModalOpen, setIsTemplatesModalOpen] = useState(false);
   const [isDropboxModalOpen, setIsDropboxModalOpen] = useState(false);
@@ -2202,11 +2221,23 @@ export function ResultsViewHost({
   const handleSelectScope = (scope: string) => {
     setSelectedScope(scope);
     const scopeLow = String(scope || '').toLowerCase();
-    if (scopeLow === 'zpagar' && paymentFilter === 'exclude') setPaymentFilter('only');
-    else if (scopeLow === 'zcobrar' && billingFilter === 'exclude') setBillingFilter('only');
-    else if (scopeLow === 'bdzu' || (scopeLow.startsWith('base:') && (scopeLow.includes('cobrar') || scopeLow.includes('pagar') || scopeLow.includes('bdzu')))) {
-      if (billingFilter === 'exclude') setBillingFilter('include');
-      if (paymentFilter === 'exclude') setPaymentFilter('include');
+    if (scopeLow === 'zpagar') {
+      setPaymentFilter('only');
+    } else if (scopeLow === 'zcobrar') {
+      setBillingFilter('only');
+    } else if (
+      scopeLow === 'bdzu' ||
+      scopeLow === 'bdzr' ||
+      scopeLow === 'revisiones' ||
+      (scopeLow.startsWith('base:') && (scopeLow.includes('bdzu') || scopeLow.includes('revisiones')))
+    ) {
+      // En BDZ / BDZR / Revisiones desactivar cobros y pagos por defecto
+      setBillingFilter('exclude');
+      setPaymentFilter('exclude');
+    } else if (scopeLow === 'notion' || scopeLow === 'todo') {
+      // En Notion / Todo incluir todo sin restricción de cobros y pagos
+      setBillingFilter('include');
+      setPaymentFilter('include');
     }
     focusSearch();
     if (scope === "Plantillas") {
@@ -2234,8 +2265,57 @@ export function ResultsViewHost({
         </div>
       )}
 
-      {/* FRANJA D: Barra de Trabajo Unificada (Ordenar, Persona, Mes, Agrupar, Terminadas, Cobros, Pagos, Herramientas, Paneles) */}
-      <SearchConfigRow
+      {/* FRANJA D: Barra de Trabajo Unificada o Barra Simplificada */}
+      {isSimpleSearchView ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-[#0F1520] border-b border-[#1E2A38] text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded-md border border-cyan-500/50 bg-cyan-950/60 px-2 py-0.5 text-[11px] font-semibold text-cyan-200">
+              ✨ Buscador Simple
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsPendientesOpen((p) => !p)}
+              className={`rounded border px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                isPendientesOpen
+                  ? "border-amber-500/70 bg-amber-950/60 text-amber-200"
+                  : "border-[#26354A] bg-[#141B26] text-slate-300 hover:text-white"
+              }`}
+            >
+              📌 Pendientes ({pendingTasks.filter((t) => !t.isCompleted && !t.isArchived).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                applyTabConfig(null);
+                handleQueryChange("");
+                focusSearch();
+              }}
+              className="rounded border border-[#26354A] bg-[#141B26] px-2 py-1 text-[11px] text-slate-300 hover:text-white cursor-pointer"
+            >
+              Limpiar búsqueda
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => toggleSimpleSearchView(false)}
+            className="rounded border border-cyan-600/70 bg-cyan-950/60 hover:bg-cyan-900/70 px-2.5 py-1 text-[11px] font-semibold text-cyan-100 cursor-pointer transition-colors"
+          >
+            Cambiar a Vista Completa
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col">
+          <div className="flex items-center justify-end px-3 pt-1 bg-[#0D131D] border-b border-[#182232]">
+            <button
+              type="button"
+              onClick={() => toggleSimpleSearchView(true)}
+              className="mb-1 inline-flex items-center gap-1 rounded border border-cyan-700/60 bg-cyan-950/40 hover:bg-cyan-900/60 px-2 py-0.5 text-[10px] font-semibold text-cyan-200 cursor-pointer transition-colors"
+              title="Cambiar a una vista sencilla enfocada únicamente en buscar"
+            >
+              ✨ Vista Simple
+            </button>
+          </div>
+          <SearchConfigRow
           onResetFilters={()=>{applyTabConfig(null);focusSearch();}}
         resultSort={resultSort}
         onChangeResultSort={(value) => {
@@ -2311,6 +2391,8 @@ export function ResultsViewHost({
         notification={appNotification}
         onDismissNotification={() => setAppNotification(null)}
       />
+        </div>
+      )}
 
       {lastSearchTerm(deferredQuery)&&<p className="px-3 py-1 text-[11px] text-cyan-300" role="status">Resaltado: coincidencias del último término «{lastSearchTerm(deferredQuery)}». Las terminadas siguen visibles; el orden conserva las agrupaciones y las activas primero.</p>}
       {/* 4. Contenedor de 4 Columnas Dinámicas */}
@@ -2381,7 +2463,7 @@ export function ResultsViewHost({
         )}
 
         {/* Col 1: FILTROS Y ACCESOS RÁPIDOS (225px) */}
-        {isFiltersOpen && (
+        {!isSimpleSearchView && isFiltersOpen && (
           renderQuickFilters()
         )}
 
@@ -2389,64 +2471,92 @@ export function ResultsViewHost({
         <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* Bloque de Búsqueda movido dentro de la columna central de Resultados */}
           <div className="shrink-0 min-w-0 border-b border-slate-800/80">
-            <ScopePillsRow
-              selectedScope={selectedScope}
-              onSelectScope={handleSelectScope}
-              filterFavorites={filterFavorites}
-              onToggleFavorites={() => setFilterFavorites(!filterFavorites)}
-              onOpenSettings={onOpenSettings}
-              textScale={textScale}
-              dominantScope={query.trim() && deferredQuery === query ? computeDominantLocation(filteredItems) : null}
-            />
-            <SearchTabsRow
-              tabs={tabs}
-              activeTabId={activeTabId}
-              onSelectTab={handleSelectTab}
-              onMarkPending={(id, pending, minutes) =>
-                setTabs(previous => {
-                  const updated = previous.map(tab =>
-                    tab.id === id
-                      ? { ...tab, pending, unseen: pending && tab.id !== activeTabId, remindAt: pending && minutes ? Date.now() + minutes * 60000 : undefined }
-                      : tab
-                  );
-                  if (!pending) return updated;
-                  const target = updated.find(t => t.id === id);
-                  if (!target || !target.canClose) return updated;
-                  const permanent = updated.filter(t => !t.canClose && t.id !== id);
-                  const rest = updated.filter(t => t.canClose && t.id !== id);
-                  return [...permanent, target, ...rest];
-                })
-              }
-              onUpdateTabNote={(id, note) =>
-                setTabs(previous =>
-                  previous.map(tab =>
-                    tab.id === id ? { ...tab, note: note.trim() ? note.trim().slice(0, 300) : undefined } : tab
-                  )
-                )
-              }
-              onCloseTab={handleCloseTab}
-              onCloseOtherTabs={handleCloseOtherTabs}
-              onReorderTabs={handleReorderTabs}
-              onNewTab={handleNewTab}
-              shortcutMode={shortcuts.mode}
-              shortcutBindings={shortcuts.effectiveBindings}
-              onRestorePrevious={
-                hasLegacyTabs
-                  ? () => {
-                      try {
-                        const legacy = parseSearchTabs(localStorage.getItem('anfeta_search_tabs_v1:' + normalizePerson(currentUser)));
-                        if (legacy) setTabs(current => recoverSearchTabs(current, legacy));
-                      } catch {
-                        setStatusError('No se pudo leer el respaldo de búsquedas.');
-                      }
-                    }
-                  : undefined
-              }
-              textScale={textScale}
-              currentUser={currentUser}
-              onTriggerAutomation={onTriggerAutomation}
-              onOpenAnnouncements={onOpenAnnouncements}
-            />
+            {isSimpleSearchView ? (
+              <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 bg-[#0A0E17] border-b border-[#1E2836]/60 text-[11px]">
+                <span className="text-[10px] font-mono text-slate-400 mr-1">Buscar en:</span>
+                {[
+                  { id: "Todo", label: "Todo" },
+                  { id: "Notion", label: "Notion" },
+                  { id: "Dropbox", label: "Dropbox" },
+                  { id: "Revisiones", label: "Revisiones" },
+                  { id: "BDzU", label: "BDzU" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSelectScope(opt.id)}
+                    className={`px-2.5 py-1 rounded border font-medium transition-colors cursor-pointer ${
+                      selectedScope === opt.id
+                        ? "bg-[#0284C7] border-[#38BDF8] text-white font-semibold"
+                        : "bg-[#141B26] border-[#26354A] text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <>
+                <ScopePillsRow
+                  selectedScope={selectedScope}
+                  onSelectScope={handleSelectScope}
+                  filterFavorites={filterFavorites}
+                  onToggleFavorites={() => setFilterFavorites(!filterFavorites)}
+                  onOpenSettings={onOpenSettings}
+                  textScale={textScale}
+                  dominantScope={query.trim() && deferredQuery === query ? computeDominantLocation(filteredItems) : null}
+                />
+                <SearchTabsRow
+                  tabs={tabs}
+                  activeTabId={activeTabId}
+                  onSelectTab={handleSelectTab}
+                  onMarkPending={(id, pending, minutes) =>
+                    setTabs(previous => {
+                      const updated = previous.map(tab =>
+                        tab.id === id
+                          ? { ...tab, pending, unseen: pending && tab.id !== activeTabId, remindAt: pending && minutes ? Date.now() + minutes * 60000 : undefined }
+                          : tab
+                      );
+                      if (!pending) return updated;
+                      const target = updated.find(t => t.id === id);
+                      if (!target || !target.canClose) return updated;
+                      const permanent = updated.filter(t => !t.canClose && t.id !== id);
+                      const rest = updated.filter(t => t.canClose && t.id !== id);
+                      return [...permanent, target, ...rest];
+                    })
+                  }
+                  onUpdateTabNote={(id, note) =>
+                    setTabs(previous =>
+                      previous.map(tab =>
+                        tab.id === id ? { ...tab, note: note.trim() ? note.trim().slice(0, 300) : undefined } : tab
+                      )
+                    )
+                  }
+                  onCloseTab={handleCloseTab}
+                  onCloseOtherTabs={handleCloseOtherTabs}
+                  onReorderTabs={handleReorderTabs}
+                  onNewTab={handleNewTab}
+                  shortcutMode={shortcuts.mode}
+                  shortcutBindings={shortcuts.effectiveBindings}
+                  onRestorePrevious={
+                    hasLegacyTabs
+                      ? () => {
+                          try {
+                            const legacy = parseSearchTabs(localStorage.getItem('anfeta_search_tabs_v1:' + normalizePerson(currentUser)));
+                            if (legacy) setTabs(current => recoverSearchTabs(current, legacy));
+                          } catch {
+                            setStatusError('No se pudo leer el respaldo de búsquedas.');
+                          }
+                        }
+                      : undefined
+                  }
+                  textScale={textScale}
+                  currentUser={currentUser}
+                  onTriggerAutomation={onTriggerAutomation}
+                  onOpenAnnouncements={onOpenAnnouncements}
+                />
+              </>
+            )}
             <SearchInputBar
               shortcutControl={<SearchShortcutSettings mode={shortcuts.mode} onChange={shortcuts.setMode} bindings={shortcuts.bindings} onChangeBindings={shortcuts.setBindings} />}
               currentUser={currentUser}
@@ -2493,6 +2603,7 @@ export function ResultsViewHost({
               }}
             />
           </div>
+          {!isSimpleSearchView && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-2 py-1 bg-[#0B0F15]">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <PersistentSearchAccess
@@ -2578,6 +2689,8 @@ export function ResultsViewHost({
               )}
               <ExportResults rows={filteredItems}/>
             </div>
+          </div>
+          )}
             {selectedScope === "Contenido" && (
               <div className="mx-2 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-800/60 bg-[#0B1E33]/70 px-3 py-2 text-xs text-cyan-200">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -2709,7 +2822,6 @@ export function ResultsViewHost({
                 </div>
               </div>
             )}
-          </div>
 <ResultsVirtualTable
           headerActions={
             <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">

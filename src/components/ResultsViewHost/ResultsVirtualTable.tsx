@@ -825,40 +825,50 @@ function ResultsVirtualTableComponent({
             >
             {renderIcon(item)}
           </span>
-          <ContentClassificationBadge title={item.name} domain={displayDomain}/>
-          {parsed.financeFlow && (
-            <FinanceFlowBadge flow={parsed.financeFlow} scale={scale} variant="table" />
-          )}
-          {parsed.area && (
-            <span
-              style={{
-                fontSize: `${Math.max(8.5, 9 * scale).toFixed(1)}px`,
-                padding: `${Math.max(1, Math.round(1 * scale))}px ${Math.max(3, Math.round(4 * scale))}px`,
-              }}
-              className="shrink-0 rounded font-bold bg-[#1B4764]/40 border border-[#38B6FF]/60 text-[#7DD3FC]"
-              title={`Área / tipo: ${formatAreaLabel(parsed.area)}`}
-            >
-              {formatAreaLabel(parsed.area)}
-            </span>
-          )}
-          {parsed.monthCode && (() => {
-            const monthLabel = formatMonthBadgeLabel(parsed.monthCode);
-            return (
+          <span className="shrink-0 sm:w-[20px] flex items-center justify-center">
+            <ContentClassificationBadge title={item.name} domain={displayDomain}/>
+          </span>
+          <span className="shrink-0 sm:w-[20px] flex items-center justify-center">
+            {parsed.financeFlow ? (
+              <FinanceFlowBadge flow={parsed.financeFlow} scale={scale} variant="table" />
+            ) : null}
+          </span>
+          <span className="shrink-0 sm:w-[74px] flex items-center overflow-hidden">
+            {parsed.area ? (
               <span
                 style={{
                   fontSize: `${Math.max(8.5, 9 * scale).toFixed(1)}px`,
                   padding: `${Math.max(1, Math.round(1 * scale))}px ${Math.max(3, Math.round(4 * scale))}px`,
                 }}
-                className="shrink-0 rounded font-bold bg-[#104E3E]/40 border border-[#2DD4BF]/60 text-[#5EEAD4]"
-                title={`Mes: ${monthLabel}`}
+                className="shrink-0 max-w-full truncate rounded font-bold bg-[#1B4764]/40 border border-[#38B6FF]/60 text-[#7DD3FC]"
+                title={`Área / tipo: ${formatAreaLabel(parsed.area)}`}
               >
-                {monthLabel}
+                {formatAreaLabel(parsed.area)}
               </span>
-            );
-          })()}
-          {parsed.orderCode && (
-            <OrderCodeBadge orderCode={parsed.orderCode} scale={scale} variant="table" />
-          )}
+            ) : null}
+          </span>
+          <span className="shrink-0 sm:w-[50px] flex items-center">
+            {parsed.monthCode ? (() => {
+              const monthLabel = formatMonthBadgeLabel(parsed.monthCode);
+              return (
+                <span
+                  style={{
+                    fontSize: `${Math.max(8.5, 9 * scale).toFixed(1)}px`,
+                    padding: `${Math.max(1, Math.round(1 * scale))}px ${Math.max(3, Math.round(4 * scale))}px`,
+                  }}
+                  className="shrink-0 rounded font-bold bg-[#104E3E]/40 border border-[#2DD4BF]/60 text-[#5EEAD4]"
+                  title={`Mes: ${monthLabel}`}
+                >
+                  {monthLabel}
+                </span>
+              );
+            })() : null}
+          </span>
+          <span className="shrink-0 sm:w-[52px] flex items-center">
+            {parsed.orderCode ? (
+              <OrderCodeBadge orderCode={parsed.orderCode} scale={scale} variant="table" />
+            ) : null}
+          </span>
           {conflict && (
             <span
               title={conflict.description}
