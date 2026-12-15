@@ -845,7 +845,18 @@ function ResultsVirtualTableComponent({
               >
                 {formatAreaLabel(parsed.area)}
               </span>
-            ) : null}
+            ) : (
+              <span
+                style={{
+                  fontSize: `${Math.max(8, 8.5 * scale).toFixed(1)}px`,
+                  padding: `${Math.max(1, Math.round(1 * scale))}px ${Math.max(3, Math.round(4 * scale))}px`,
+                }}
+                className="hidden sm:inline-block shrink-0 rounded font-medium bg-[#0E1622] border border-[#1E2A38] text-slate-500"
+                title="Sin área / tipo asignado"
+              >
+                Sin tipo
+              </span>
+            )}
           </span>
           <span className="shrink-0 sm:w-[50px] flex items-center">
             {parsed.monthCode ? (() => {
