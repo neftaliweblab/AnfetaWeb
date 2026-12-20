@@ -12,6 +12,7 @@ export interface GrokBotEntry {
 
 /** Accesos directos a los agentes de Grok (protocolo grokbot://) de cada colaborador. */
 export const GROK_BOTS: GrokBotEntry[] = [
+  { short: "J", name: "John", id: "719fd4fe-2e1d-4252-a0a8-d566805f1c64" },
   { short: "S", name: "Sotelo", id: "92edf09c-b992-4989-8ff2-6f56ea603dd7" },
   { short: "K", name: "Karla", id: "81f4c7dc-72ac-4e8f-a279-06fc701eecac" },
   { short: "A", name: "Andrade", id: "ae6e01b6-b3b8-4236-ab86-c57a16b5e97d" },

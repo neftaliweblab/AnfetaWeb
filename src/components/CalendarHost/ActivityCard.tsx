@@ -636,6 +636,10 @@ function ActivityCardComponent({
           if (dragging.current || Date.now() - lastDragEndAt.current < 260) {
             return;
           }
+          if ((e.ctrlKey || e.metaKey) && e.shiftKey) {
+            openNotionPage(notionPageUrl(activity));
+            return;
+          }
           if (canDrag && onToggleMultiSelect && (e.ctrlKey || e.metaKey || e.shiftKey || multiSelectMode)) {
             onToggleMultiSelect(activity, e.shiftKey);
             return;
@@ -1027,6 +1031,21 @@ function ActivityCardComponent({
           <button
             type="button"
             onClick={() => {
+              openNotionPage(notionPageUrl(activity));
+              closeContextMenu();
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-[#1E2836] text-[#38BDF8] flex items-center justify-between gap-2 border-b border-[#1E2836] cursor-pointer"
+            title="Abrir en Notion (también puedes usar Ctrl + Shift + Clic en la tarjeta)"
+          >
+            <span className="flex items-center gap-2">
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              <span>Abrir en Notion (según preferencia)</span>
+            </span>
+            <span className="text-[9px] font-mono text-slate-400 shrink-0">Ctrl+Shift+Clic</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               openActivityWhatsapp(title, primaryWhatsappGroup);
               closeContextMenu();
             }}
@@ -1101,16 +1120,6 @@ function ActivityCardComponent({
             </button>
           )}
           {editable&&!isCompleted&&<QuickScheduleActions activity={activity} currentUser={currentUser} disabled={isSaving} onClose={closeContextMenu} onSave={updates=>onUpdateActivity?.(activity.pageId,updates)}/>}
-          <button
-            onClick={() => {
-              openNotionPage(notionPageUrl(activity));
-              closeContextMenu();
-            }}
-            className="w-full px-3 py-1.5 text-left hover:bg-[#1E2836] text-[#94A3B8] flex items-center gap-2 border-t border-[#1E2836] mt-1"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>Abrir en Notion (según preferencia)</span>
-          </button>
         </ViewportMenu>
       )}
 
