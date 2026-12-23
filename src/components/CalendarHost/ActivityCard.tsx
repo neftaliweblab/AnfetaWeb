@@ -110,6 +110,10 @@ interface ActivityCardProps {
     onRetry?: () => void;
     onDismiss?: () => void;
   };
+  liveNotice?: {
+    kind: 'applying' | 'updated';
+    text: string;
+  };
   activeViewer?: string | null;
   onChecklistUpdated?: (pageId:string,updates:Partial<NotionCalendarActivity>)=>void;
   onSelectActivity?: (activity: NotionCalendarActivity) => void;
@@ -133,6 +137,7 @@ function ActivityCardComponent({
   isSaving = false,
   isDraggingAny = false,
   moveState,
+  liveNotice,
   activeViewer,
   onChecklistUpdated,
   onSelectActivity,
@@ -682,6 +687,10 @@ function ActivityCardComponent({
             ? "ring-2 ring-emerald-400/75 shadow-[0_0_12px_rgba(52,211,153,0.3)]"
             : moveState?.status === 'error'
             ? "ring-2 ring-rose-500/80 shadow-[0_0_14px_rgba(244,63,94,0.35)] z-35"
+            : liveNotice?.kind === 'applying'
+            ? "ring-2 ring-cyan-400/85 shadow-[0_0_14px_rgba(34,211,238,0.35)] z-35"
+            : liveNotice?.kind === 'updated'
+            ? "ring-2 ring-emerald-400/80 shadow-[0_0_14px_rgba(52,211,153,0.32)] z-30"
             : isMultiSelected
             ? "ring-2 ring-emerald-400 bg-emerald-950/35 shadow-[0_0_16px_rgba(52,211,153,0.45)] z-35"
             : isSelected
@@ -690,6 +699,22 @@ function ActivityCardComponent({
         }`}
       >
         {activity.ftfVerified&&!activity.isReviewMirror&&<span role="img" aria-label="Pasos FTF verificados para hoy" className="pointer-events-none absolute right-0 top-1/2 h-2/3 min-h-3 w-1.5 -translate-y-1/2 rounded-l-full bg-emerald-400 shadow-[-3px_0_12px_rgba(52,211,153,0.7)]"/>}
+        {/* Aviso visual en tiempo real desde Notion */}
+        {!moveState && !isSaving && liveNotice && (
+          <div
+            role="status"
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            className={`mb-0.5 flex items-center gap-1 rounded px-1.5 py-0.5 text-[9.5px] font-semibold leading-tight border ${
+              liveNotice.kind === 'applying'
+                ? 'border-cyan-400/65 bg-cyan-950/90 text-cyan-200 animate-pulse'
+                : 'border-emerald-400/65 bg-emerald-950/90 text-emerald-200'
+            }`}
+            title={liveNotice.text}
+          >
+            <span className="truncate">{liveNotice.text}</span>
+          </div>
+        )}
         {/* Estado de movimiento / guardado en la tarjeta */}
         {(moveState || isSaving) && (
           <div

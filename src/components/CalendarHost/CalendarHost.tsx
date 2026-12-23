@@ -376,6 +376,38 @@ export function CalendarHost({
   }
   const [cardMoveStates, setCardMoveStates] = useState<Record<string, CardMoveUiState>>({});
   const cardMoveTimersRef = React.useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const [liveCardNotices, setLiveCardNotices] = useState<Record<string, { kind: 'applying' | 'updated'; text: string }>>({});
+  const liveNoticeTimersRef = React.useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const setLiveCardNotice = React.useCallback((pageId: string, notice: { kind: 'applying' | 'updated'; text: string } | null, autoClearMs = 4500) => {
+    const key = pageIdentity(pageId);
+    if (!key) return;
+    const existing = liveNoticeTimersRef.current.get(key);
+    if (existing) {
+      clearTimeout(existing);
+      liveNoticeTimersRef.current.delete(key);
+    }
+    setLiveCardNotices(prev => {
+      if (!notice) {
+        if (!(key in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[key];
+        return copy;
+      }
+      return { ...prev, [key]: notice };
+    });
+    if (notice && autoClearMs > 0) {
+      const timer = setTimeout(() => {
+        liveNoticeTimersRef.current.delete(key);
+        setLiveCardNotices(prev => {
+          if (!(key in prev)) return prev;
+          const copy = { ...prev };
+          delete copy[key];
+          return copy;
+        });
+      }, autoClearMs);
+      liveNoticeTimersRef.current.set(key, timer);
+    }
+  }, []);
   const cardConfirmedRef = React.useRef<Map<string, NotionCalendarActivity>>(new Map());
   const latestCardSeqRef = React.useRef<Map<string, number>>(new Map());
   const [activeDrag, setActiveDrag] = useState<{ pageId: string; person: string; durationMinutes: number; offsetY: number; title: string } | null>(null);
@@ -417,6 +449,8 @@ export function CalendarHost({
     return () => {
       for (const timer of cardMoveTimersRef.current.values()) clearTimeout(timer);
       cardMoveTimersRef.current.clear();
+      for (const timer of liveNoticeTimersRef.current.values()) clearTimeout(timer);
+      liveNoticeTimersRef.current.clear();
     };
   }, []);
 
@@ -782,6 +816,9 @@ export function CalendarHost({
         const removedIds: string[] = Array.isArray(data.removedIds) ? data.removedIds : [];
         const changedCount = upserts.length + removedIds.length;
         if (changedCount > 0) {
+          for (const u of upserts) {
+            if (u?.pageId) setLiveCardNotice(u.pageId, { kind: 'updated', text: '⚡ Actualización recibida · Aplicada' }, 4000);
+          }
           setActivitiesList(prev => {
             const safeUpserts = protectSaved(upserts);
             const deltaApplied = filterDeletedPages(
@@ -961,10 +998,12 @@ export function CalendarHost({
                 });
               }
               setCacheMeta((prev: any) => ({ ...(prev || {}), source: 'notion-realtime', updatedAt: new Date().toISOString() }));
+              setLiveCardNotice(pageId, { kind: 'updated', text: '⚡ Actualización recibida · Aplicada' }, 4500);
               setTransientStatus({ kind: 'updated', text: '⚡ Actualizado en vivo' }, 3000);
             } else {
+              setLiveCardNotice(pageId, { kind: 'applying', text: '⚡ Actualización recibida · Aplicando cambios…' }, 6000);
               if (realtimeFallbackTimer) clearTimeout(realtimeFallbackTimer);
-              realtimeFallbackTimer = setTimeout(() => { if (!stopped && !document.hidden) void syncIncremental(false); }, 800);
+              realtimeFallbackTimer = setTimeout(() => { if (!stopped && !document.hidden) void syncIncremental(false); }, 150);
             }
           }
         )
@@ -2607,6 +2646,7 @@ export function CalendarHost({
                             isSaving={pending.current.has(act.pageId)}
                             isDraggingAny={Boolean(activeDrag)}
                             moveState={cardMoveProp}
+                            liveNotice={liveCardNotices[pageIdentity(act.pageId)]}
                             onDragStateChange={handleCardDragStateChange}
                             onChecklistUpdated={handleCardChecklistUpdated}
                             displayDate={currentDate}
