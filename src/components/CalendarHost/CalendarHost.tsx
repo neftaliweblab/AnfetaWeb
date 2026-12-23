@@ -31,6 +31,7 @@ import {planDurationCascade} from '@/services/calendarPlanner';
 import {CalendarHourGrid} from './CalendarHourGrid';
 import {calendarThemes,parseCalendarTheme} from '@/lib/calendarTheme';
 import {offlineAwareFetch} from '@/services/offlineQueue';
+import {getSupabaseBrowserClient} from '@/lib/supabaseBrowser';
 import {CalendarSummaryModal} from './CalendarSummaryModal';
 import {financeSlot} from '@/lib/financeColumnOptions';
 import {reviewTitle} from '@/services/reviewTitle';
@@ -222,6 +223,18 @@ export function CalendarHost({
   const [incrementalStatus, setIncrementalStatus] = useState<{ kind: 'syncing' | 'updated' | 'idle' | 'error'; text: string } | null>(null);
   const manualSyncRef = React.useRef<(() => Promise<void>) | null>(null);
   const statusClearTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [liveSync, setLiveSync] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try { return localStorage.getItem('anfeta_calendar_live_sync_v1') !== '0'; } catch { return true; }
+  });
+  const [liveStatus, setLiveStatus] = useState<'off' | 'connecting' | 'connected' | 'error'>('off');
+  const toggleLiveSync = () => {
+    setLiveSync(prev => {
+      const next = !prev;
+      try { localStorage.setItem('anfeta_calendar_live_sync_v1', next ? '1' : '0'); } catch {}
+      return next;
+    });
+  };
   useEffect(() => {
     const cached = readCalendarLocalCache(currentDate, currentUser);
     syncCursorRef.current = cached?.syncCursor;
@@ -898,12 +911,78 @@ export function CalendarHost({
     const fastRefresh=()=>{void syncIncremental(false);};
     const resumeRefresh=()=>{if(refreshQueued)void syncIncremental(false);};
     const onVisibility=()=>{if(!document.hidden)void syncIncremental(false);};
-    deltaTimer = setInterval(()=>{if(!document.hidden)void syncIncremental(false);}, 20000);
+    deltaTimer = setInterval(()=>{if(!document.hidden)void syncIncremental(false);}, liveSync ? 90000 : 20000);
+
+    // Suscripción en tiempo real (solo en vista Calendario) vía Supabase Realtime
+    let realtimeFallbackTimer: ReturnType<typeof setTimeout> | undefined;
+    const supabase = liveSync ? getSupabaseBrowserClient() : null;
+    let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+    if (liveSync && supabase) {
+      setLiveStatus('connecting');
+      channel = supabase
+        .channel(`calendar-live:${currentDate}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'notion_page_events' },
+          (payload: any) => {
+            if (stopped) return;
+            const row = payload?.new || payload?.old;
+            const pageId = typeof row?.page_id === 'string' ? row.page_id : '';
+            if (!pageId) return;
+            if (pending.current.size > 0) {
+              refreshQueued = true;
+              return;
+            }
+            if (row?.state === 'deleted' || payload?.eventType === 'DELETE') {
+              setActivitiesList(prev => {
+                const next = filterDeletedPages(applyIncrementalCalendarDelta(prev, [], [pageId], currentDate), currentUser);
+                if (next !== prev) writeCalendarLocalCache(currentDate, next, syncCursorRef.current);
+                return next;
+              });
+              setTransientStatus({ kind: 'updated', text: '⚡ Actualizado en vivo' }, 3000);
+              return;
+            }
+            const cal = row?.properties?.calendarActivity as NotionCalendarActivity | undefined;
+            if (cal && typeof cal === 'object' && cal.start) {
+              if (mexicoDate(cal.start) === currentDate) {
+                setActivitiesList(prev => {
+                  const next = filterDeletedPages(applyIncrementalCalendarDelta(prev, protectSaved([cal]), [], currentDate), currentUser);
+                  if (next !== prev) {
+                    writeCalendarLocalCache(currentDate, next, syncCursorRef.current);
+                    queueMicrotask(() => anfetaSync.broadcast({ type: 'CALENDAR_REFRESHED', date: currentDate, activities: next, readStartedAt: Date.now() }));
+                  }
+                  return next;
+                });
+              } else {
+                setActivitiesList(prev => {
+                  const next = filterDeletedPages(applyIncrementalCalendarDelta(prev, [], [pageId], currentDate), currentUser);
+                  if (next !== prev) writeCalendarLocalCache(currentDate, next, syncCursorRef.current);
+                  return next;
+                });
+              }
+              setCacheMeta((prev: any) => ({ ...(prev || {}), source: 'notion-realtime', updatedAt: new Date().toISOString() }));
+              setTransientStatus({ kind: 'updated', text: '⚡ Actualizado en vivo' }, 3000);
+            } else {
+              if (realtimeFallbackTimer) clearTimeout(realtimeFallbackTimer);
+              realtimeFallbackTimer = setTimeout(() => { if (!stopped && !document.hidden) void syncIncremental(false); }, 800);
+            }
+          }
+        )
+        .subscribe((status: string) => {
+          if (stopped) return;
+          if (status === 'SUBSCRIBED') setLiveStatus('connected');
+          else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setLiveStatus('error');
+          else if (status === 'CLOSED') setLiveStatus('off');
+        });
+    } else {
+      setLiveStatus('off');
+    }
+
     window.addEventListener('anfeta_calendar_idle',resumeRefresh);
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('anfeta_data_refreshed',fastRefresh);window.addEventListener('online',fastRefresh);window.addEventListener('anfeta_calendar_refresh',fastRefresh);
-    return () => {stopped = true; manualSyncRef.current = null; setIncrementalSyncing(false); if (statusClearTimerRef.current) { clearTimeout(statusClearTimerRef.current); statusClearTimerRef.current = null; } controller.abort(); if(enrichmentTimer)clearTimeout(enrichmentTimer); if(supabaseDeltaTimer)clearTimeout(supabaseDeltaTimer); if(deltaTimer)clearInterval(deltaTimer); window.removeEventListener('anfeta_data_refreshed',fastRefresh);window.removeEventListener('online',fastRefresh);window.removeEventListener('anfeta_calendar_refresh',fastRefresh);window.removeEventListener('anfeta_calendar_idle',resumeRefresh);document.removeEventListener('visibilitychange', onVisibility);};
-  }, [currentDate, currentUser, active]);
+    return () => {stopped = true; manualSyncRef.current = null; setIncrementalSyncing(false); setLiveStatus('off'); if (statusClearTimerRef.current) { clearTimeout(statusClearTimerRef.current); statusClearTimerRef.current = null; } controller.abort(); if(enrichmentTimer)clearTimeout(enrichmentTimer); if(supabaseDeltaTimer)clearTimeout(supabaseDeltaTimer); if(realtimeFallbackTimer)clearTimeout(realtimeFallbackTimer); if(deltaTimer)clearInterval(deltaTimer); if (channel && supabase) { void supabase.removeChannel(channel); } window.removeEventListener('anfeta_data_refreshed',fastRefresh);window.removeEventListener('online',fastRefresh);window.removeEventListener('anfeta_calendar_refresh',fastRefresh);window.removeEventListener('anfeta_calendar_idle',resumeRefresh);document.removeEventListener('visibilitychange', onVisibility);};
+  }, [currentDate, currentUser, active, liveSync]);
 
   useEffect(()=>{
     if(!active || (!filterCobros && !filterPagos))return;
@@ -2033,6 +2112,26 @@ export function CalendarHost({
           📋 {isPendientesOpen ? "Ocultar" : "Mostrar"} Pendientes ({pendingTasks.filter((t) => !t.isCompleted && !t.isArchived).length})
         </button>
         <button aria-pressed={showReminders} onClick={()=>setShowReminders(v=>!v)} className={`cursor-pointer ${showReminders?"text-cyan-300":"text-slate-400 hover:text-slate-200"}`}>🔔 {showReminders?"Ocultar":"Mostrar"} recordatorios del día</button>
+        <button
+          type="button"
+          aria-pressed={liveSync}
+          onClick={toggleLiveSync}
+          title="Sincronización en tiempo real vía Webhook + Supabase Realtime (solo en el Calendario; reduce el polling de respaldo a 90 s)"
+          className={`cursor-pointer inline-flex items-center gap-1.5 rounded border px-2 py-0.5 transition-colors ${
+            liveSync
+              ? liveStatus === 'connected'
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                : liveStatus === 'error'
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                  : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
+              : 'border-slate-700 bg-slate-900/60 text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <span>⚡ En vivo</span>
+          <span className="text-[10px] opacity-80">
+            {!liveSync ? 'Apagado' : liveStatus === 'connected' ? 'Conectado' : liveStatus === 'error' ? 'Reintentando' : 'Conectando…'}
+          </span>
+        </button>
       </div>
       <details className="px-3 py-1 text-xs border-b border-slate-800"><summary className="cursor-pointer text-cyan-200">Diseño del calendario · fondo, líneas y horas</summary><div className="flex flex-wrap items-center gap-3 py-2">{Object.entries(calendarThemes).map(([key,value])=><button key={key} onClick={()=>setGridTheme(value)} className="rounded border border-slate-600 px-2 py-1">{key==='soft'?'Suave':key==='blue'?'Azul':'Alto contraste'}</button>)}{(['background','lines','hours'] as const).map(key=><label key={key} className="flex items-center gap-2">{key==='background'?'Fondo':key==='lines'?'Líneas':'Horas'}<input aria-label={'Color de '+key} type="color" value={gridTheme[key]} onChange={e=>setGridTheme(old=>({...old,[key]:e.target.value}))}/></label>)}</div></details>
       <div className="flex-1 flex overflow-hidden relative">

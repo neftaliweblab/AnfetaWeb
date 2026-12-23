@@ -56,6 +56,9 @@ export async function POST(req: NextRequest) {
     }
 
     if (result.handshake) {
+      if (result.verificationToken) {
+        console.info('[webhook notion] Handshake verification_token:', result.verificationToken);
+      }
       return NextResponse.json(
         { verification_token: result.verificationToken, success: true },
         { status: 200 }
